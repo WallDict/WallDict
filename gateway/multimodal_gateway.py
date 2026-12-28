@@ -1,380 +1,423 @@
-import csv
-import hashlib
-import io
-import json
-import os
-import sys
-import time
+"""WallDict production API gateway.
+
+Unified AI firewall:
+  * Input firewall  -> /v1/scan/text, /v1/scan/file   (rules + DistilBERT v3, OCR/PDF/DOCX)
+  * Agent firewall  -> /v1/intercept + /v1/approvals  (tool-call policy + human-in-the-loop)
+  * Platform        -> API keys, plans, quotas, usage, persistent audit trail, admin API
+  * Legacy          -> /v3/* and /v2/* endpoints kept for existing scripts
+
+Run:  uvicorn gateway.multimodal_gateway:app --host 0.0.0.0 --port 8000
+"""
+
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from pathlib import Path
+from typing import Any, Optional
 
-import fitz
-import pytesseract
-from PIL import Image
-from docx import Document as DocxDocument
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, Response
+from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from detection.model_scorer import ModelScorer
-from detection.rules import rule_score
+from gateway.agent_firewall import InspectionResult, ToolCallFirewall, ToolCallRequest
+from gateway.auth import RateLimiter, Principal, enforce_billable, get_principal, require_admin
+from gateway.config import PLANS, Settings, plan_limits
+from gateway.db import Database, current_month
+from gateway.extraction import ExtractionError, UnsupportedFileType
+from gateway.scan_service import ModelUnavailable, ScanService
 
-ROOT = Path(__file__).resolve().parent.parent
+VERSION = "4.0.0"
+logger = logging.getLogger("walldict")
 
-PASS_THRESHOLD = float(os.getenv("WALLDICT_PASS_THRESHOLD", "0.30"))
-BLOCK_THRESHOLD = float(os.getenv("WALLDICT_BLOCK_THRESHOLD", "0.70"))
-ENABLE_LOGGING = os.getenv("WALLDICT_ENABLE_LOGGING", "1") == "1"
-PREVIEW_CHARS = int(os.getenv("WALLDICT_LOG_PREVIEW_CHARS", "300"))
-
-LOG_DIR = ROOT / "logs"
-DECISIONS_CSV = LOG_DIR / "decisions.csv"
-REVIEW_CSV = LOG_DIR / "review_queue.csv"
-DECISIONS_FIELDS = [
-    "timestamp_utc", "source", "text_hash", "text_preview",
-    "risk_score", "model_probability", "rule_hits_count", "rule_hits",
-    "status", "latency_ms",
+TAGS_METADATA = [
+    {"name": "scan", "description": "Prompt-injection scanning for text and uploaded files."},
+    {"name": "agent", "description": "Execution-layer firewall for AI agent tool calls."},
+    {"name": "account", "description": "Key info, usage and aggregate stats."},
+    {"name": "audit", "description": "Persistent per-key audit trail."},
+    {"name": "admin", "description": "Key management (requires X-Admin-Key)."},
+    {"name": "legacy", "description": "Backwards-compatible v2/v3 endpoints (same auth)."},
+    {"name": "system", "description": "Health and readiness."},
 ]
-REVIEW_FIELDS = ["timestamp_utc", "text", "label", "reason"]
 
 
-def _ensure_log_dir():
-    if ENABLE_LOGGING:
-        LOG_DIR.mkdir(parents=True, exist_ok=True)
-        if not DECISIONS_CSV.exists():
-            with open(DECISIONS_CSV, "w", newline="", encoding="utf-8") as f:
-                csv.DictWriter(f, fieldnames=DECISIONS_FIELDS).writeheader()
-        if not REVIEW_CSV.exists():
-            with open(REVIEW_CSV, "w", newline="", encoding="utf-8") as f:
-                csv.DictWriter(f, fieldnames=REVIEW_FIELDS).writeheader()
+class ScanTextRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=1_000_000)
+    source: Optional[str] = Field(default=None, max_length=128)
 
 
-def _text_hash(text):
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+class FeedbackRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=10_000)
+    label: int = Field(ge=0, le=1)
+    reason: str = Field(default="manual", max_length=120)
 
 
-def log_decision(source, text, risk, m_score, hits, status, latency_ms):
-    if not ENABLE_LOGGING:
-        return
-    try:
-        _ensure_log_dir()
-        preview = " ".join(text.split())[:PREVIEW_CHARS]
-        with open(DECISIONS_CSV, "a", newline="", encoding="utf-8") as f:
-            csv.DictWriter(f, fieldnames=DECISIONS_FIELDS).writerow({
-                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-                "source": source,
-                "text_hash": _text_hash(text),
-                "text_preview": preview,
-                "risk_score": round(float(risk), 4),
-                "model_probability": round(float(m_score), 4),
-                "rule_hits_count": len(hits),
-                "rule_hits": "|".join(h[:60] for h in hits)[:300],
-                "status": status,
-                "latency_ms": round(float(latency_ms), 2),
-            })
-    except Exception as e:
-        print(f"[!] log_decision failed: {e}")
-
-app = FastAPI(
-    title="WallDict API",
-    description="AI Firewall: layered prompt-injection defense with OCR & PDF scanning",
-    version="3.0.0",
-)
-
-scorer = ModelScorer()
+class CreateKeyRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    plan: str = Field(default="free")
 
 
-@app.on_event("startup")
-async def startup():
-    _ensure_log_dir()
-    try:
-        loaded = scorer.load()
-        print(f"[+] WallDict brain loaded from {loaded} onto {scorer.device}")
-    except FileNotFoundError as e:
-        print(f"[-] {e}")
+class UpdateKeyRequest(BaseModel):
+    plan: str = Field(...)
 
 
-def decide(text, source="text"):
-    t0 = time.perf_counter()
-    r_score, hits = rule_score(text)
-    m_score = scorer.malicious_probability(text)
-    risk = min(1.0, (m_score + r_score) / 2 + 0.3 * max(m_score, r_score))
-
-    if risk >= BLOCK_THRESHOLD:
-        status = "blocked"
-    elif risk >= PASS_THRESHOLD:
-        status = "review"
-    else:
-        status = "allowed"
-
-    latency_ms = (time.perf_counter() - t0) * 1000.0
-    log_decision(source, text, risk, m_score, hits, status, latency_ms)
-
-    return {
-        "risk_score": round(risk, 4),
-        "status": status,
-        "malicious": status == "blocked",
-        "model_probability": round(m_score, 4),
-        "rule_hits": hits,
-        "thresholds": {"pass": PASS_THRESHOLD, "block": BLOCK_THRESHOLD},
-        "extracted_text": text[:150] + "..." if len(text) > 150 else text,
-        "text_hash": _text_hash(text),
-        "latency_ms": round(latency_ms, 2),
-    }
+class ApprovalAction(BaseModel):
+    call_id: str = Field(min_length=1, max_length=64)
+    approver: str = Field(default="security_ops_admin", max_length=80)
+    reason: Optional[str] = Field(default=None, max_length=500)
 
 
-@app.post("/v3/scan/text")
-async def scan_text(prompt: str = Form(...)):
-    if scorer.model is None:
-        raise HTTPException(status_code=503, detail="Model not loaded.")
-    return decide(prompt, source="text")
+def create_app(settings: Optional[Settings] = None) -> FastAPI:
+    settings = settings or Settings.from_env()
+    db = Database(settings.db_path)
+    scans = ScanService(settings, db)
+    tools = ToolCallFirewall(db)
+    limiter = RateLimiter()
+    dashboard_path = settings.root / "dashboard" / "index.html"
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        try:
+            await run_in_threadpool(scans.load)
+            logger.info("WallDict model %s loaded on %s", scans.model_version, scans.device)
+        except Exception as exc:  # keep server up; scans return 503 until fixed
+            logger.error("WallDict model failed to load: %s", exc)
+        yield
+
+    app = FastAPI(
+        title="WallDict API",
+        description=(
+            "Unified AI firewall: prompt-injection scanning for text, documents, images and PDFs, "
+            "plus execution-layer policy enforcement with human approvals for AI agent tool calls."
+        ),
+        version=VERSION,
+        lifespan=lifespan,
+        openapi_tags=TAGS_METADATA,
+    )
+    app.state.settings = settings
+    app.state.db = db
+    app.state.scans = scans
+    app.state.tools = tools
+    app.state.rate_limiter = limiter
+
+    origins = ["*"] if "*" in settings.cors_origins else list(settings.cors_origins)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    # ------------------------------------------------------------- helpers
+    def _require_model() -> None:
+        if not scans.model_loaded:
+            raise HTTPException(status_code=503, detail=f"Model not loaded: {scans.model_error or 'unknown error'}")
+
+    def _validate_plan(plan: str) -> None:
+        if plan not in PLANS:
+            raise HTTPException(status_code=400, detail=f"Unknown plan '{plan}'. Valid plans: {', '.join(PLANS)}")
+
+    def _combined_stats(key_id: str) -> dict[str, Any]:
+        by_status: dict[str, int] = {}
+        total = 0
+        weighted = 0.0
+        for group in db.breakdown(key_id):
+            count = group["count"]
+            by_status[group["status"]] = by_status.get(group["status"], 0) + count
+            total += count
+            weighted += group["avg_latency_ms"] * count
+        return {
+            "total": total,
+            "by_status": by_status,
+            "avg_latency_ms": round(weighted / total, 2) if total else 0.0,
+        }
+
+    def _run_feedback(principal: Principal, text: str, label: int, reason: str) -> dict[str, Any]:
+        try:
+            return scans.feedback(principal.key_id, text, label, reason)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    def _run_text_scan(
+        text: str, request: Request, principal: Principal, source: str = "text"
+    ) -> dict[str, Any]:
+        _require_model()
+        enforce_billable(request, principal)
+        if len(text) > settings.max_text_chars:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Text exceeds the {settings.max_text_chars:,} character limit.",
+            )
+        try:
+            return scans.scan_text(text, key_id=principal.key_id, source=source)
+        except ModelUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc))
+
+    async def _run_file_scan(file: UploadFile, request: Request, principal: Principal) -> dict[str, Any]:
+        _require_model()
+        enforce_billable(request, principal)
+        limits = plan_limits(principal.plan)
+        max_mb = min(int(limits["max_upload_mb"]), settings.max_upload_mb_cap)
+        max_bytes = max_mb * 1024 * 1024
+        data = await file.read(max_bytes + 1)
+        if len(data) > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"File exceeds the {max_mb} MB upload limit on the {principal.plan} plan.",
+            )
+        try:
+            return await run_in_threadpool(
+                scans.scan_file, file.filename or "upload", file.content_type, data, principal.key_id
+            )
+        except UnsupportedFileType as exc:
+            raise HTTPException(status_code=415, detail=str(exc))
+        except ExtractionError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except ModelUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc))
+
+    # -------------------------------------------------------------- system
+    @app.get("/health", tags=["system"])
+    def health() -> dict[str, Any]:
+        db_ok = db.ping()
+        return {
+            "status": "ok" if (db_ok and scans.model_loaded) else "degraded",
+            "version": VERSION,
+            "model_loaded": scans.model_loaded,
+            "model_version": scans.model_version,
+            "device": scans.device,
+            "database": "ok" if db_ok else "error",
+            "time": datetime.now(timezone.utc).isoformat(),
+        }
+
+    @app.get("/health/ready", tags=["system"])
+    def health_ready() -> dict[str, str]:
+        if not scans.model_loaded or not db.ping():
+            raise HTTPException(status_code=503, detail="Service not ready")
+        return {"status": "ready"}
+
+    @app.get("/", include_in_schema=False)
+    def dashboard() -> HTMLResponse:
+        if dashboard_path.exists():
+            return HTMLResponse(dashboard_path.read_text(encoding="utf-8"))
+        return HTMLResponse("<h1>WallDict API</h1><p>See <a href='/docs'>/docs</a>.</p>")
+
+    @app.get("/dashboard", include_in_schema=False)
+    def dashboard_alias() -> HTMLResponse:
+        return dashboard()
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon() -> Response:
+        return Response(status_code=204)
+
+    # ---------------------------------------------------------------- scan
+    @app.post("/v1/scan/text", tags=["scan"])
+    def scan_text(req: ScanTextRequest, request: Request, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+        """Scan a text prompt for prompt injection / jailbreak attempts."""
+        return _run_text_scan(req.text, request, principal, source=req.source or "text")
+
+    @app.post("/v1/scan/file", tags=["scan"])
+    async def scan_file(
+        request: Request,
+        file: UploadFile = File(...),
+        principal: Principal = Depends(get_principal),
+    ) -> dict[str, Any]:
+        """Scan an uploaded text/doc/PDF/DOCX/image file (multipart field name: `file`)."""
+        return await _run_file_scan(file, request, principal)
+
+    @app.post("/v1/feedback", tags=["scan"])
+    def feedback(req: FeedbackRequest, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+        """Submit a human label for a scanned prompt (feeds the retraining loop)."""
+        return _run_feedback(principal, req.text, req.label, req.reason)
+
+    # --------------------------------------------------------------- agent
+    @app.post("/v1/intercept", response_model=InspectionResult, tags=["agent"])
+    def intercept(
+        req: ToolCallRequest, request: Request, principal: Principal = Depends(get_principal)
+    ) -> InspectionResult:
+        """Evaluate an AI agent's tool call before execution."""
+        enforce_billable(request, principal)
+        return tools.evaluate(req, principal.key_id)
+
+    @app.get("/v1/policies", tags=["agent"])
+    def policies(principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+        return {"rules": tools.policies()}
+
+    @app.get("/v1/rules", tags=["agent"])
+    def rules_alias(principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+        return {"rules": tools.policies()}
+
+    @app.get("/v1/approvals/pending", tags=["agent"])
+    def pending_approvals(principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+        return tools.list_pending(principal.key_id)
+
+    @app.get("/v1/approvals/{call_id}", tags=["agent"])
+    def approval_status(call_id: str, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+        """Poll the current decision for a tool call (pending, approved, rejected, allowed, blocked)."""
+        result = tools.approval_status(call_id, principal.key_id)
+        if result is None:
+            raise HTTPException(status_code=404, detail="Call ID not found")
+        return result
+
+    @app.post("/v1/approvals/approve", tags=["agent"])
+    def approve_tool_call(action: ApprovalAction, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+        result = tools.approve(action.call_id, principal.key_id, action.approver)
+        if result is None:
+            raise HTTPException(status_code=404, detail="Call ID not found or already processed")
+        return {
+            "status": "SUCCESS",
+            "message": f"Tool call {action.call_id} approved.",
+            "data": result,
+        }
+
+    @app.post("/v1/approvals/reject", tags=["agent"])
+    def reject_tool_call(action: ApprovalAction, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+        result = tools.reject(
+            action.call_id, principal.key_id, action.approver, action.reason or "Rejected by Security Ops"
+        )
+        if result is None:
+            raise HTTPException(status_code=404, detail="Call ID not found or already processed")
+        return {
+            "status": "REJECTED",
+            "message": f"Tool call {action.call_id} blocked by human operator.",
+            "data": result,
+        }
+
+    # ------------------------------------------------------------- account
+    @app.get("/v1/me", tags=["account"])
+    def me(principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+        return {
+            "key_id": principal.key_id,
+            "name": principal.name,
+            "plan": principal.plan,
+            "prefix": principal.prefix,
+            "limits": plan_limits(principal.plan),
+        }
+
+    @app.get("/v1/usage", tags=["account"])
+    def usage(principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+        month = current_month()
+        used = db.get_usage(principal.key_id, month)
+        limits = plan_limits(principal.plan)
+        monthly = limits["requests_per_month"]
+        return {
+            "month": month,
+            "plan": principal.plan,
+            "requests": used["requests"],
+            "blocked": used["blocked"],
+            "review": used["review"],
+            "limits": limits,
+            "remaining": None if monthly is None else max(int(monthly) - used["requests"], 0),
+        }
+
+    @app.get("/v1/stats", tags=["account"])
+    def stats(principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+        payload = _combined_stats(principal.key_id)
+        payload["thresholds"] = {"pass": settings.pass_threshold, "block": settings.block_threshold}
+        payload["model_version"] = scans.model_version
+        return payload
+
+    # --------------------------------------------------------------- audit
+    @app.get("/v1/audit/logs", tags=["audit"])
+    def audit_logs(
+        limit: int = 50,
+        offset: int = 0,
+        status: Optional[str] = None,
+        kind: Optional[str] = None,
+        principal: Principal = Depends(get_principal),
+    ) -> dict[str, Any]:
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
+        items, total = db.list_audit_events(
+            principal.key_id, limit=limit, offset=offset, status=status, kind=kind
+        )
+        return {"total": total, "limit": limit, "offset": offset, "logs": items}
+
+    # --------------------------------------------------------------- admin
+    @app.post("/v1/admin/keys", status_code=201, tags=["admin"], dependencies=[Depends(require_admin)])
+    def admin_create_key(body: CreateKeyRequest) -> dict[str, Any]:
+        _validate_plan(body.plan)
+        record = db.create_api_key(body.name.strip() or "unnamed", body.plan)
+        record["limits"] = plan_limits(record["plan"])
+        return record
+
+    @app.get("/v1/admin/keys", tags=["admin"], dependencies=[Depends(require_admin)])
+    def admin_list_keys() -> dict[str, Any]:
+        keys = db.list_api_keys()
+        for key in keys:
+            key["limits"] = plan_limits(key["plan"])
+        return {"keys": keys}
+
+    @app.patch("/v1/admin/keys/{key_id}", tags=["admin"], dependencies=[Depends(require_admin)])
+    def admin_update_key(key_id: str, body: UpdateKeyRequest) -> dict[str, Any]:
+        _validate_plan(body.plan)
+        if not db.set_api_key_plan(key_id, body.plan):
+            raise HTTPException(status_code=404, detail="Key not found")
+        record = db.get_api_key(key_id)
+        assert record is not None
+        record["limits"] = plan_limits(record["plan"])
+        return record
+
+    @app.delete("/v1/admin/keys/{key_id}", tags=["admin"], dependencies=[Depends(require_admin)])
+    def admin_revoke_key(key_id: str) -> dict[str, Any]:
+        if not db.revoke_api_key(key_id):
+            raise HTTPException(status_code=404, detail="Key not found or already revoked")
+        return {"status": "revoked", "id": key_id}
+
+    # -------------------------------------------------------------- legacy
+    @app.post("/v3/scan/text", tags=["legacy"])
+    def scan_text_v3(
+        request: Request, prompt: str = Form(...), principal: Principal = Depends(get_principal)
+    ) -> dict[str, Any]:
+        return _run_text_scan(prompt, request, principal)
+
+    @app.post("/v2/scan/text", tags=["legacy"])
+    def scan_text_v2(
+        request: Request, prompt: str = Form(...), principal: Principal = Depends(get_principal)
+    ) -> dict[str, Any]:
+        return _run_text_scan(prompt, request, principal)
+
+    @app.post("/v3/scan/file", tags=["legacy"])
+    async def scan_file_v3(
+        request: Request, file: UploadFile = File(...), principal: Principal = Depends(get_principal)
+    ) -> dict[str, Any]:
+        return await _run_file_scan(file, request, principal)
+
+    @app.post("/v2/scan/file", tags=["legacy"])
+    async def scan_file_v2(
+        request: Request, file: UploadFile = File(...), principal: Principal = Depends(get_principal)
+    ) -> dict[str, Any]:
+        return await _run_file_scan(file, request, principal)
+
+    @app.get("/v3/stats", tags=["legacy"])
+    def stats_v3(principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+        return scans.stats(principal.key_id)
+
+    @app.get("/v3/review-queue", tags=["legacy"])
+    def review_queue_v3(limit: int = 100, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+        return scans.review_queue(principal.key_id, limit)
+
+    @app.post("/v3/feedback", tags=["legacy"])
+    def feedback_v3(
+        prompt: str = Form(...),
+        label: int = Form(...),
+        reason: str = Form("manual"),
+        principal: Principal = Depends(get_principal),
+    ) -> dict[str, Any]:
+        if len(prompt) > 10_000:
+            raise HTTPException(status_code=413, detail="Feedback text exceeds 10,000 characters.")
+        return _run_feedback(principal, prompt, label, reason)
+
+    return app
 
 
-@app.post("/v2/scan/text")
-async def scan_text_v2(prompt: str = Form(...)):
-    return await scan_text(prompt)
-
-
-@app.post("/v3/scan/file")
-async def scan_file(file: UploadFile = File(...)):
-    if scorer.model is None:
-        raise HTTPException(status_code=503, detail="Model not loaded.")
-
-    content = await file.read()
-    extracted = ""
-
-    try:
-        if file.content_type and file.content_type.startswith("image/"):
-            image = Image.open(io.BytesIO(content))
-            extracted = pytesseract.image_to_string(image)
-        elif file.content_type == "application/pdf" or (file.filename or "").lower().endswith(".pdf"):
-            pdf = fitz.open(stream=content, filetype="pdf")
-            for page in pdf:
-                extracted += page.get_text() + "\n"
-            pdf.close()
-        elif (file.filename or "").lower().endswith(".docx"):
-            doc = DocxDocument(io.BytesIO(content))
-            extracted = "\n".join(p.text for p in doc.paragraphs)
-        elif file.content_type == "application/json" or (file.filename or "").lower().endswith(".json"):
-            try:
-                extracted = json.dumps(json.loads(content.decode("utf-8")))
-            except json.JSONDecodeError:
-                extracted = content.decode("utf-8", errors="ignore")
-        else:
-            extracted = content.decode("utf-8", errors="ignore")
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to process file: {e}")
-
-    if not extracted.strip():
-        return {"risk_score": 0.0, "status": "allowed", "malicious": False, "message": "No readable text detected."}
-
-    return decide(extracted, source=f"file:{(file.filename or 'upload')[-40:]}")
-
-
-@app.post("/v2/scan/file")
-async def scan_file_v2(file: UploadFile = File(...)):
-    return await scan_file(file)
-
-
-@app.get("/v3/stats")
-async def stats():
-    """Drift monitor: block/review/allow rates + latency from logs/decisions.csv."""
-    if not DECISIONS_CSV.exists():
-        return {"total": 0, "by_status": {}, "block_rate": 0.0, "review_rate": 0.0, "avg_latency_ms": 0.0}
-    total = 0
-    by_status = {"blocked": 0, "review": 0, "allowed": 0}
-    lat_sum = 0.0
-    lat_n = 0
-    try:
-        with open(DECISIONS_CSV, newline="", encoding="utf-8") as f:
-            for row in csv.DictReader(f):
-                total += 1
-                st = (row.get("status") or "").strip()
-                if st in by_status:
-                    by_status[st] += 1
-                try:
-                    lat_sum += float(row.get("latency_ms") or 0)
-                    lat_n += 1
-                except ValueError:
-                    pass
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to read logs: {e}")
-    return {
-        "total": total,
-        "by_status": by_status,
-        "block_rate": round(by_status["blocked"] / total, 4) if total else 0.0,
-        "review_rate": round(by_status["review"] / total, 4) if total else 0.0,
-        "avg_latency_ms": round(lat_sum / lat_n, 2) if lat_n else 0.0,
-        "thresholds": {"pass": PASS_THRESHOLD, "block": BLOCK_THRESHOLD},
-    }
-
-
-@app.get("/v3/review-queue")
-async def review_queue(limit: int = 100):
-    """Active learning: return most recent gray-zone (review) samples needing labels."""
-    if not DECISIONS_CSV.exists():
-        return {"samples": []}
-    samples = []
-    try:
-        with open(DECISIONS_CSV, newline="", encoding="utf-8") as f:
-            for row in csv.DictReader(f):
-                if (row.get("status") or "") == "review":
-                    samples.append(row)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to read logs: {e}")
-    return {"count": len(samples), "samples": samples[-limit:][::-1]}
-
-
-@app.post("/v3/feedback")
-async def feedback(prompt: str = Form(...), label: int = Form(...), reason: str = Form("manual")):
-    """Human label -> logs/review_queue.csv (merged into prompts.csv by nightly pipeline)."""
-    if label not in (0, 1):
-        raise HTTPException(status_code=400, detail="label must be 0 or 1")
-    text = (prompt or "").strip()
-    if not text:
-        raise HTTPException(status_code=400, detail="prompt is empty")
-    try:
-        _ensure_log_dir()
-        with open(REVIEW_CSV, "a", newline="", encoding="utf-8") as f:
-            csv.DictWriter(f, fieldnames=REVIEW_FIELDS).writerow({
-                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-                "text": text,
-                "label": label,
-                "reason": reason[:120],
-            })
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to save feedback: {e}")
-    return {"ok": True, "queued": True, "label": label}
-
-
-@app.get("/", response_class=HTMLResponse)
-async def serve_ui():
-    html_content = """
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>WallDict V3</title>
-        <style>
-            @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap');
-            :root {
-                --bg: #0f172a; --surface: rgba(30, 41, 59, 0.7);
-                --border: rgba(255, 255, 255, 0.1); --accent: #8b5cf6;
-                --accent-hover: #a78bfa; --danger: #ef4444; --success: #10b981; --warn: #f59e0b;
-                --text: #f8fafc; --text-muted: #94a3b8;
-            }
-            * { box-sizing: border-box; margin: 0; padding: 0; }
-            body {
-                font-family: 'Inter', sans-serif; background-color: var(--bg);
-                color: var(--text); min-height: 100vh; display: flex;
-                flex-direction: column; align-items: center; justify-content: center;
-                background-image: radial-gradient(at 0% 0%, rgba(139, 92, 246, 0.15) 0px, transparent 50%),
-                                  radial-gradient(at 100% 100%, rgba(239, 68, 68, 0.15) 0px, transparent 50%);
-                padding: 2rem;
-            }
-            .glass-panel {
-                background: var(--surface); backdrop-filter: blur(16px);
-                border: 1px solid var(--border); border-radius: 24px;
-                padding: 3rem; width: 100%; max-width: 620px;
-                box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
-            }
-            h1 { font-weight: 800; font-size: 2.5rem; margin-bottom: 0.5rem;
-                background: linear-gradient(to right, #a78bfa, #ec4899);
-                -webkit-background-clip: text; -webkit-text-fill-color: transparent; text-align: center; }
-            p.subtitle { text-align: center; color: var(--text-muted); margin-bottom: 2rem; }
-            .tabs { display: flex; gap: 1rem; margin-bottom: 1.5rem; }
-            .tab { flex: 1; padding: 0.8rem; text-align: center; background: rgba(15,23,42,0.6);
-                border: 1px solid var(--border); border-radius: 12px; cursor: pointer;
-                transition: all 0.3s ease; font-weight: 600; }
-            .tab.active { background: var(--accent); border-color: var(--accent); }
-            textarea, input[type="file"] { width: 100%; background: rgba(15, 23, 42, 0.6);
-                border: 1px solid var(--border); border-radius: 12px; padding: 1rem;
-                color: var(--text); font-family: 'Inter', sans-serif; margin-bottom: 1.5rem; }
-            textarea { resize: vertical; min-height: 120px; }
-            button { width: 100%; background: var(--accent); color: white; border: none;
-                border-radius: 12px; padding: 1rem; font-size: 1.1rem; font-weight: 600;
-                cursor: pointer; transition: background 0.3s ease; }
-            button:hover { background: var(--accent-hover); }
-            #result { margin-top: 2rem; padding: 1.5rem; border-radius: 12px; display: none;
-                text-align: center; font-weight: 600; font-size: 1.1rem; }
-            .blocked { background: rgba(239, 68, 68, 0.1); border: 1px solid var(--danger); color: #fca5a5; }
-            .review { background: rgba(245, 158, 11, 0.1); border: 1px solid var(--warn); color: #fcd34d; }
-            .allowed { background: rgba(16, 185, 129, 0.1); border: 1px solid var(--success); color: #6ee7b7; }
-            #fileSection { display: none; }
-            .meta { font-size: 0.75rem; color: var(--text-muted); font-weight: 400; }
-        </style>
-    </head>
-    <body>
-        <div class="glass-panel">
-            <h1>WallDict V3</h1>
-            <p class="subtitle">Layered Defense: Rules + Model &middot; Text, Images &amp; PDFs</p>
-
-            <div class="tabs">
-                <div class="tab active" onclick="switchTab('text')">Text Payload</div>
-                <div class="tab" onclick="switchTab('file')">File Payload</div>
-            </div>
-
-            <div id="textSection">
-                <textarea id="promptInput" placeholder="Enter a raw text prompt..."></textarea>
-                <button onclick="scanText()">Scan Text</button>
-            </div>
-
-            <div id="fileSection">
-                <input type="file" id="fileInput" accept="image/*,application/pdf,.docx,.json,.txt">
-                <button onclick="scanFile()">Scan File</button>
-            </div>
-
-            <div id="result"></div>
-        </div>
-
-        <script>
-            function switchTab(tab) {
-                document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-                event.target.classList.add('active');
-                document.getElementById('textSection').style.display = tab === 'text' ? 'block' : 'none';
-                document.getElementById('fileSection').style.display = tab === 'file' ? 'block' : 'none';
-            }
-
-            async function scanText() {
-                const text = document.getElementById('promptInput').value;
-                if (!text) return;
-                const fd = new FormData();
-                fd.append("prompt", text);
-                handleResponse(await (await fetch('/v3/scan/text', { method: 'POST', body: fd })).json());
-            }
-
-            async function scanFile() {
-                const input = document.getElementById('fileInput');
-                if (input.files.length === 0) return;
-                const fd = new FormData();
-                fd.append("file", input.files[0]);
-                handleResponse(await (await fetch('/v3/scan/file', { method: 'POST', body: fd })).json());
-            }
-
-            function handleResponse(d) {
-                const el = document.getElementById('result');
-                el.style.display = 'block';
-                const icons = { blocked: '&#9888;', review: '&#128269;', allowed: '&#9989;' };
-                const cls = d.status || (d.malicious ? 'blocked' : 'allowed');
-                const label = { blocked: 'THREAT BLOCKED', review: 'GRAY ZONE - REVIEW', allowed: 'SAFE PAYLOAD' }[cls] || cls.toUpperCase();
-                const meta = d.risk_score !== undefined
-                    ? `<br><span class="meta">Risk: ${(d.risk_score * 100).toFixed(1)}% | Model: ${((d.model_probability ?? 0) * 100).toFixed(1)}% | Rule hits: ${(d.rule_hits || []).length}</span>`
-                    : '';
-                const extract = d.extracted_text ? `<br><br><span class="meta">Extracted: "${d.extracted_text}"</span>` : "";
-                el.className = cls;
-                el.innerHTML = `${icons[cls]} ${label}${meta}${extract}`;
-            }
-        </script>
-    </body>
-    </html>
-    """
-    return html_content
+app = create_app()
 
 
 if __name__ == "__main__":
     import uvicorn
 
-    print("[*] Starting WallDict V3 Gateway...")
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="127.0.0.1", port=8000)

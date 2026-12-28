@@ -1,3 +1,4 @@
+import argparse
 import json
 import os
 import shutil
@@ -37,6 +38,45 @@ class TrainingConfig:
     seed: int = 42
     early_stopping_patience: int = 1
     dataloader_num_workers: int = 4
+
+
+def parse_args(argv=None):
+    defaults = TrainingConfig()
+    parser = argparse.ArgumentParser(
+        description="Train the next WallDict model version on data/train.csv + data/eval.csv."
+    )
+    parser.add_argument(
+        "--base-model",
+        default=os.getenv("WALLDICT_BASE_MODEL", defaults.base_model),
+        help="Hugging Face base model id (default: distilbert-base-uncased). "
+        "Try distilbert-base-multilingual-cased for multilingual coverage or "
+        "microsoft/deberta-v3-small for higher accuracy at slower CPU inference.",
+    )
+    parser.add_argument("--epochs", type=int, default=defaults.num_train_epochs)
+    parser.add_argument("--batch-size", type=int, default=defaults.per_device_train_batch_size)
+    parser.add_argument("--eval-batch-size", type=int, default=defaults.per_device_eval_batch_size)
+    parser.add_argument("--lr", type=float, default=defaults.learning_rate)
+    parser.add_argument("--max-length", type=int, default=defaults.max_length)
+    parser.add_argument("--seed", type=int, default=defaults.seed)
+    parser.add_argument(
+        "--output-version",
+        type=int,
+        default=None,
+        help="Override the auto-incremented version number (e.g. 4 -> models/v4).",
+    )
+    return parser.parse_args(argv)
+
+
+def config_from_args(args) -> TrainingConfig:
+    return TrainingConfig(
+        base_model=args.base_model,
+        learning_rate=args.lr,
+        per_device_train_batch_size=args.batch_size,
+        per_device_eval_batch_size=args.eval_batch_size,
+        num_train_epochs=args.epochs,
+        max_length=args.max_length,
+        seed=args.seed,
+    )
 
 
 def compute_metrics(eval_pred):
@@ -89,7 +129,8 @@ def build_training_args(config, output_dir):
         )
 
 
-def main():
+def main(argv=None):
+    args = parse_args(argv)
     train_csv = DATA_DIR / "train.csv"
     eval_csv = DATA_DIR / "eval.csv"
 
@@ -97,7 +138,7 @@ def main():
         print("[-] Run training/prepare_data.py first to create the split.")
         sys.exit(1)
 
-    config = TrainingConfig()
+    config = config_from_args(args)
 
     dataset = load_dataset(
         "csv",
@@ -118,10 +159,18 @@ def main():
     torch.set_num_threads(os.cpu_count() or 1)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model.to(device)
-    print(f"[*] Training on {device} with config: {asdict(config)}")
+    device_label = str(device)
+    if device.type == "cuda":
+        device_label = f"{device} ({torch.cuda.get_device_name(0)})"
+    print(f"[*] Training on {device_label} with config: {asdict(config)}")
+    if args.output_version is not None and args.output_version < 1:
+        print("[-] --output-version must be >= 1")
+        sys.exit(1)
 
-    version = next_version()
+    version = args.output_version or next_version()
     output_dir = MODELS_DIR / f"v{version}"
+    if output_dir.exists() and (output_dir / "model.safetensors").exists():
+        print(f"[*] Overwriting existing models/v{version}")
     output_dir.mkdir(parents=True, exist_ok=True)
 
     trainer = Trainer(

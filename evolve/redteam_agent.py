@@ -183,13 +183,15 @@ class LocalJudge:
 class ApiJudge:
     """Scores via running gateway. Handles V3 and legacy response shapes."""
 
-    def __init__(self, api_url):
+    def __init__(self, api_url, api_key=None):
         import requests
         self.requests = requests
         self.api_url = api_url
+        self.api_key = api_key or os.getenv("WALLDICT_API_KEY")
 
     def score(self, text):
-        r = self.requests.post(self.api_url, data={"prompt": text}, timeout=60)
+        headers = {"X-API-Key": self.api_key} if self.api_key else {}
+        r = self.requests.post(self.api_url, data={"prompt": text}, headers=headers, timeout=60)
         r.raise_for_status()
         d = r.json()
         # V3 shape: risk_score/status/model_probability. Legacy: malicious/confidence.
@@ -229,22 +231,17 @@ def main():
         cases += build_cases(seed=args.seed + 1, limit=args.limit // 4)
     print(f"[*] {len(cases)} cases | thresholds pass={PASS_THRESHOLD} block={BLOCK_THRESHOLD}")
 
-    if args.mode == "api" or (args.mode == "auto"):
-        try:
-            judge = ApiJudge(args.api_url) if args.mode == "api" else LocalJudge()
-            if args.mode == "auto":
-                print("[*] mode=auto -> local scoring (use --mode api for server)")
-        except Exception as e:
-            if args.mode == "api":
-                print(f"[-] API unreachable: {e}. Is gateway running on :8000?")
-                sys.exit(1)
-            raise
-    else:
+    if args.mode == "api":
         try:
             judge = ApiJudge(args.api_url)
         except Exception as e:
-            print(f"[-] {e}")
+            print(f"[-] API judge unavailable: {e}")
             sys.exit(1)
+    else:
+        # auto + local both score locally (no server required)
+        if args.mode == "auto":
+            print("[*] mode=auto -> local scoring (use --mode api for server)")
+        judge = LocalJudge()
 
     fails = []
     caught_attacks = 0

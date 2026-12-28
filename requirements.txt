@@ -1,28 +1,17 @@
-# Deep Learning and Math Engine
-torch
-torchvision
-torchaudio
+# WallDict runtime dependencies (API gateway + detection).
+# Tested with Python 3.12 and the versions noted in comments.
+#
+# CPU-only PyTorch avoids a multi-GB CUDA download on servers:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements.txt
 
-# Hugging Face ML Ecosystem
-transformers
-datasets
-
-# API and Web Requests (For Ollama localhost and Cloud APIs)
-requests
-
-# Machine Learning Utilities
-scikit-learn
-
-# Web Server (API Gateway)
-fastapi
-uvicorn
-python-multipart
-
-# Multimodal Defense (OCR and PDF Parsing)
-pytesseract
-Pillow
-PyMuPDF
-
-# Cognitive Upgrade (Red-Team & Multi-Format)
-python-docx
-requests
+fastapi>=0.135,<1.0            # tested 0.135.1
+uvicorn>=0.41,<1.0             # tested 0.41.0
+python-multipart>=0.0.22       # multipart file uploads
+pydantic>=2.12,<3.0            # tested 2.12.5
+torch>=2.6                     # tested 2.16.0 (CPU is enough for serving)
+transformers>=5.0,<6.0         # tested 5.5.4
+safetensors>=0.7               # tested 0.7.0
+PyMuPDF>=1.28                  # PDF text extraction (tested 1.28.2)
+Pillow>=11.0                   # image metadata + OCR input (tested 12.1.1)
+pytesseract>=0.3.13            # optional OCR wrapper; needs the Tesseract binary installed on the host

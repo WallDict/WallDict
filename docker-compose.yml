@@ -1,0 +1,22 @@
+services:
+  walldict:
+    build: .
+    image: walldict-api:4.0.0
+    ports:
+      # Bound to localhost only; put Caddy/nginx in front for HTTPS.
+      - "127.0.0.1:8000:8000"
+    environment:
+      WALLDICT_ADMIN_KEY: ${WALLDICT_ADMIN_KEY:?Set WALLDICT_ADMIN_KEY in .env first}
+      WALLDICT_CORS_ORIGINS: ${WALLDICT_CORS_ORIGINS:-*}
+      WALLDICT_DEVICE: cpu
+      WALLDICT_DB_PATH: /app/data/walldict.db
+      WALLDICT_LOG_DIR: /app/logs
+      WALLDICT_ENABLE_LOGGING: ${WALLDICT_ENABLE_LOGGING:-1}
+    volumes:
+      - walldict_data:/app/data
+      - walldict_logs:/app/logs
+    restart: unless-stopped
+
+volumes:
+  walldict_data:
+  walldict_logs:

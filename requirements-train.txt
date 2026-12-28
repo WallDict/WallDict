@@ -1,0 +1,12 @@
+# Extra packages for training, evaluation and the red-team loop.
+# PyTorch is NOT listed here on purpose: locally it comes from requirements.txt,
+# and on Kaggle / Colab / GPU pod images CUDA PyTorch is already preinstalled.
+# (Do not let pip replace a CUDA torch with a CPU wheel on a rented GPU box.)
+
+transformers>=5.0,<6.0         # tested 5.5.4
+datasets>=4.0                  # tested 5.0.1
+accelerate>=1.0                # tested 1.13.0
+scikit-learn>=1.6              # tested 1.9.0
+numpy>=2.0                     # tested 2.4.6
+sentencepiece>=0.2             # needed for DeBERTa-v3 / SentencePiece bases
+requests>=2.32                 # used by evolve/redteam_agent.py --mode api

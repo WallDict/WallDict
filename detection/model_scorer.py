@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 import torch
@@ -21,6 +22,24 @@ def resolve_model_path():
             return ROOT / latest["path"]
     legacy = ROOT / "my_custom_firewall_model"
     return legacy if legacy.exists() else None
+
+
+def resolve_device(device=None):
+    """Resolve the torch device. Defaults to CPU so serving never grabs a GPU by accident.
+
+    Override with WALLDICT_DEVICE (cpu | cuda | cuda:0 | auto).
+    """
+    requested = str(device or os.getenv("WALLDICT_DEVICE", "cpu") or "cpu").strip().lower()
+    if requested == "auto":
+        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    try:
+        resolved = torch.device(requested)
+    except (RuntimeError, ValueError):
+        return torch.device("cpu")
+    if resolved.type == "cuda" and not torch.cuda.is_available():
+        print(f"[!] Device '{requested}' requested but CUDA is not available; using cpu.")
+        return torch.device("cpu")
+    return resolved
 
 
 def build_windows(text):
@@ -55,10 +74,10 @@ def score_texts(model, tokenizer, texts, device=None, batch_size=BATCH_SIZE):
 
 
 class ModelScorer:
-    def __init__(self):
+    def __init__(self, device=None):
         self.tokenizer = None
         self.model = None
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.device = resolve_device(device)
 
     def load(self, model_dir=None):
         path = Path(model_dir) if model_dir else resolve_model_path()
