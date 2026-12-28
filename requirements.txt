@@ -1,0 +1,28 @@
+# Deep Learning and Math Engine
+torch
+torchvision
+torchaudio
+
+# Hugging Face ML Ecosystem
+transformers
+datasets
+
+# API and Web Requests (For Ollama localhost and Cloud APIs)
+requests
+
+# Machine Learning Utilities
+scikit-learn
+
+# Web Server (API Gateway)
+fastapi
+uvicorn
+python-multipart
+
+# Multimodal Defense (OCR and PDF Parsing)
+pytesseract
+Pillow
+PyMuPDF
+
+# Cognitive Upgrade (Red-Team & Multi-Format)
+python-docx
+requests

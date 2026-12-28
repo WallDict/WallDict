@@ -1,0 +1,17 @@
+# Ignore the massive model weights (Host these on Hugging Face instead!)
+my_custom_firewall_model/
+my_custom_firewall_model_temp/
+my_custom_firewall_model_temp_save/
+my_custom_firewall_model_updated/
+
+# Ignore Python cache
+__pycache__/
+*.pyc
+
+# Ignore local datasets if they contain private/proprietary data
+# (Comment this out if you want to open-source your dataset too)
+# prompts.csv
+
+# Ignore environment files
+.env
+venv/

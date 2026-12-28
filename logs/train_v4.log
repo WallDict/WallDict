@@ -1,0 +1,23 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/100 [00:00<?, ?it/s]Loading weights: 100%|██████████| 100/100 [00:00<00:00, 8403.40it/s]
+[1mDistilBertForSequenceClassification LOAD REPORT[0m from: distilbert-base-uncased
+Key                     | Status     | 
+------------------------+------------+-
+vocab_layer_norm.bias   | UNEXPECTED | 
+vocab_layer_norm.weight | UNEXPECTED | 
+vocab_projector.bias    | UNEXPECTED | 
+vocab_transform.bias    | UNEXPECTED | 
+vocab_transform.weight  | UNEXPECTED | 
+classifier.bias         | MISSING    | 
+pre_classifier.weight   | MISSING    | 
+pre_classifier.bias     | MISSING    | 
+classifier.weight       | MISSING    | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+- MISSING:	those params were newly initialized because missing from the checkpoint. Consider training on your downstream task.
+[*] Training on cpu with config: {'base_model': 'distilbert-base-uncased', 'learning_rate': 2e-05, 'per_device_train_batch_size': 32, 'per_device_eval_batch_size': 64, 'num_train_epochs': 3, 'max_length': 512, 'weight_decay': 0.01, 'seed': 42, 'early_stopping_patience': 1, 'dataloader_num_workers': 4}
+[*] Training model v4...
+  0%|          | 0/1032 [00:00<?, ?it/s]C:\Users\Jenil Kapadia\AppData\Local\Programs\Python\Python312\Lib\site-packages\torch\utils\data\dataloader.py:758: UserWarning: 'pin_memory' argument is set as true but no accelerator is found, then device pinned memory won't be used.
+  super().__init__(loader)
+  0%|          | 1/1032 [00:19<5:33:56, 19.43s/it]  0%|          | 2/1032 [00:41<5:58:25, 20.88s/it]  0%|          | 3/1032 [01:03<6:07:36, 21.43s/it]  0%|          | 4/1032 [01:18<5:21:31, 18.77s/it]  0%|          | 5/1032 [01:41<5:49:40, 20.43s/it]  1%|          | 6/1032 [02:18<7:27:12, 26.15s/it]  1%|          | 7/1032 [02:58<8:44:09, 30.68s/it]  1%|          | 8/1032 [03:26<8:28:13, 29.78s/it]  1%|          | 9/1032 [04:06<9:20:46, 32.89s/it]  1%|          | 10/1032 [04:48<10:09:09, 35.76s/it]  1%|          | 11/1032 [05:26<10:17:33, 36.29s/it]  1%|          | 12/1032 [06:27<12:24:48, 43.81s/it]
