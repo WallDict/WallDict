@@ -81,6 +81,17 @@ CREATE TABLE IF NOT EXISTS feedback (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback(id DESC);
+
+CREATE TABLE IF NOT EXISTS canaries (
+    id TEXT PRIMARY KEY,
+    key_id TEXT NOT NULL,
+    label TEXT NOT NULL,
+    value_prefix TEXT NOT NULL,
+    value_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    revoked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_canaries_key ON canaries(key_id);
 """
 
 
@@ -487,6 +498,50 @@ class Database:
                 (key_id, call_id),
             ).fetchone()
         return self._pending_row(row)
+
+    # ------------------------------------------------------------- canaries
+    def create_canary(self, key_id: str, label: str, value_prefix: str, value_hash: str) -> dict[str, Any]:
+        """Store a canary tripwire. Only the hash and a masked prefix are persisted."""
+        canary_id = "can_" + secrets.token_hex(6)
+        now = utc_now()
+        with self.connection() as conn:
+            conn.execute(
+                "INSERT INTO canaries (id, key_id, label, value_prefix, value_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (canary_id, key_id, label, value_prefix, value_hash, now),
+            )
+        return {"id": canary_id, "label": label, "value_prefix": value_prefix, "created_at": now}
+
+    def list_canaries(self, key_id: str, include_revoked: bool = False) -> list[dict[str, Any]]:
+        sql = "SELECT id, label, value_prefix, created_at, revoked_at FROM canaries WHERE key_id = ?"
+        if not include_revoked:
+            sql += " AND revoked_at IS NULL"
+        sql += " ORDER BY created_at DESC"
+        with self.connection() as conn:
+            rows = conn.execute(sql, (key_id,)).fetchall()
+        return [dict(row) for row in rows]
+
+    def count_active_canaries(self, key_id: str) -> int:
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS n FROM canaries WHERE key_id = ? AND revoked_at IS NULL", (key_id,)
+            ).fetchone()
+        return int(row["n"])
+
+    def active_canary_hashes(self, key_id: str) -> dict[str, str]:
+        """Map SHA-256 canary hash -> canary id for active canaries owned by this key."""
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT id, value_hash FROM canaries WHERE key_id = ? AND revoked_at IS NULL", (key_id,)
+            ).fetchall()
+        return {row["value_hash"]: row["id"] for row in rows}
+
+    def revoke_canary(self, key_id: str, canary_id: str) -> bool:
+        with self.connection() as conn:
+            cur = conn.execute(
+                "UPDATE canaries SET revoked_at = ? WHERE key_id = ? AND id = ? AND revoked_at IS NULL",
+                (utc_now(), key_id, canary_id),
+            )
+            return cur.rowcount > 0
 
     # -------------------------------------------------------------- feedback
     def add_feedback(self, key_id: str | None, text: str, label: int, reason: str) -> int:

@@ -11,9 +11,9 @@ ROOT = Path(__file__).resolve().parent.parent
 # Plan limits. Prices are suggested launch pricing (see docs/LAUNCH_PLAN.md);
 # billing itself is not wired into the API yet.
 PLANS: dict[str, dict] = {
-    "free": {"requests_per_minute": 30, "requests_per_month": 1_000, "max_upload_mb": 5},
-    "pro": {"requests_per_minute": 300, "requests_per_month": 50_000, "max_upload_mb": 20},
-    "enterprise": {"requests_per_minute": 2_000, "requests_per_month": None, "max_upload_mb": 50},
+    "free": {"requests_per_minute": 30, "requests_per_month": 1_000, "max_upload_mb": 5, "max_canaries": 3},
+    "pro": {"requests_per_minute": 300, "requests_per_month": 50_000, "max_upload_mb": 20, "max_canaries": 25},
+    "enterprise": {"requests_per_minute": 2_000, "requests_per_month": None, "max_upload_mb": 50, "max_canaries": 100},
 }
 
 DEFAULT_PASS_THRESHOLD = 0.30

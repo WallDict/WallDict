@@ -3,6 +3,7 @@
 Unified AI firewall:
   * Input firewall  -> /v1/scan/text, /v1/scan/file   (rules + DistilBERT v3, OCR/PDF/DOCX)
   * Agent firewall  -> /v1/intercept + /v1/approvals  (tool-call policy + human-in-the-loop)
+  * Output firewall -> /v1/scan/output + /v1/canaries (canary tripwires + secret-leak detection)
   * Platform        -> API keys, plans, quotas, usage, persistent audit trail, admin API
   * Legacy          -> /v3/* and /v2/* endpoints kept for existing scripts
 
@@ -14,9 +15,9 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Annotated, Any, Optional
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
@@ -27,14 +28,17 @@ from gateway.auth import RateLimiter, Principal, enforce_billable, get_principal
 from gateway.config import PLANS, Settings, plan_limits
 from gateway.db import Database, current_month
 from gateway.extraction import ExtractionError, UnsupportedFileType
+from gateway.leak_detector import MAX_CUSTOM_CANARIES, MIN_CUSTOM_CANARY_LEN
+from gateway.output_service import CanaryLimitReached, OutputFirewall
 from gateway.scan_service import ModelUnavailable, ScanService
 
-VERSION = "4.0.0"
+VERSION = "4.1.0"
 logger = logging.getLogger("walldict")
 
 TAGS_METADATA = [
-    {"name": "scan", "description": "Prompt-injection scanning for text and uploaded files."},
-    {"name": "agent", "description": "Execution-layer firewall for AI agent tool calls."},
+    {"name": "scan", "description": "Input Firewall: prompt-injection scanning for text and uploaded files."},
+    {"name": "agent", "description": "Agent Firewall: execution-layer policy for AI agent tool calls with human approvals."},
+    {"name": "output", "description": "Output Firewall: canary tripwires and secret-leak scanning for model output."},
     {"name": "account", "description": "Key info, usage and aggregate stats."},
     {"name": "audit", "description": "Persistent per-key audit trail."},
     {"name": "admin", "description": "Key management (requires X-Admin-Key)."},
@@ -69,11 +73,24 @@ class ApprovalAction(BaseModel):
     reason: Optional[str] = Field(default=None, max_length=500)
 
 
+class OutputScanRequest(BaseModel):
+    output: str = Field(min_length=1, max_length=200_000)
+    canaries: Optional[list[Annotated[str, Field(min_length=MIN_CUSTOM_CANARY_LEN, max_length=200)]]] = Field(
+        default=None, max_length=MAX_CUSTOM_CANARIES
+    )
+    source: Optional[str] = Field(default=None, max_length=128)
+
+
+class CanaryCreateRequest(BaseModel):
+    label: str = Field(default="default", min_length=1, max_length=80)
+
+
 def create_app(settings: Optional[Settings] = None) -> FastAPI:
     settings = settings or Settings.from_env()
     db = Database(settings.db_path)
     scans = ScanService(settings, db)
     tools = ToolCallFirewall(db)
+    outputs = OutputFirewall(settings, db)
     limiter = RateLimiter()
     dashboard_path = settings.root / "dashboard" / "index.html"
 
@@ -89,8 +106,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app = FastAPI(
         title="WallDict API",
         description=(
-            "Unified AI firewall: prompt-injection scanning for text, documents, images and PDFs, "
-            "plus execution-layer policy enforcement with human approvals for AI agent tool calls."
+            "Unified AI firewall for the whole agent loop: Input Firewall (prompt-injection scanning "
+            "for text, documents, images and PDFs), Agent Firewall (execution-layer policy with human "
+            "approvals for tool calls) and Output Firewall (canary tripwires and secret-leak detection "
+            "for model responses)."
         ),
         version=VERSION,
         lifespan=lifespan,
@@ -100,6 +119,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.state.db = db
     app.state.scans = scans
     app.state.tools = tools
+    app.state.outputs = outputs
     app.state.rate_limiter = limiter
 
     origins = ["*"] if "*" in settings.cors_origins else list(settings.cors_origins)
@@ -232,6 +252,42 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     def feedback(req: FeedbackRequest, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
         """Submit a human label for a scanned prompt (feeds the retraining loop)."""
         return _run_feedback(principal, req.text, req.label, req.reason)
+
+    # -------------------------------------------------------------- output
+    @app.post("/v1/scan/output", tags=["output"])
+    def scan_output(
+        req: OutputScanRequest, request: Request, principal: Principal = Depends(get_principal)
+    ) -> dict[str, Any]:
+        """Scan model output (or agent tool arguments) for leaked canaries, secrets and prompt leaks."""
+        enforce_billable(request, principal)
+        if len(req.output) > settings.max_text_chars:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Output exceeds the {settings.max_text_chars:,} character limit.",
+            )
+        return outputs.scan(
+            req.output, principal.key_id, source=req.source or "output", canaries=req.canaries
+        )
+
+    @app.post("/v1/canaries", status_code=201, tags=["output"])
+    def create_canary(req: CanaryCreateRequest, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+        """Create a canary tripwire token. The value is returned once and stored only as a hash."""
+        try:
+            return outputs.create_canary(principal.key_id, req.label, principal.plan)
+        except CanaryLimitReached as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.get("/v1/canaries", tags=["output"])
+    def list_canaries(principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+        """List active canaries for this API key (masked prefixes only)."""
+        return outputs.list_canaries(principal.key_id, principal.plan)
+
+    @app.delete("/v1/canaries/{canary_id}", tags=["output"])
+    def revoke_canary(canary_id: str, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+        """Revoke a canary tripwire so it is no longer matched."""
+        if not outputs.revoke_canary(principal.key_id, canary_id):
+            raise HTTPException(status_code=404, detail="Canary not found or already revoked")
+        return {"status": "revoked", "id": canary_id}
 
     # --------------------------------------------------------------- agent
     @app.post("/v1/intercept", response_model=InspectionResult, tags=["agent"])

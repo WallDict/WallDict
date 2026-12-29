@@ -266,13 +266,14 @@
       <section class="panel">
         <div class="panel-header">
           <div class="panel-title">Test the firewall</div>
-          <span class="muted small">Text · Files · Agent tool calls</span>
+          <span class="muted small">Text · Files · Agent tool calls · Model output</span>
         </div>
 
         <div class="tabs" role="tablist">
           <button class="tab active" type="button" data-tab="text">Text Prompt</button>
           <button class="tab" type="button" data-tab="file">File Upload</button>
           <button class="tab" type="button" data-tab="tool">Tool Call</button>
+          <button class="tab" type="button" data-tab="output">Output Leak</button>
         </div>
 
         <div class="tab-panel" id="tab-text">
@@ -321,6 +322,29 @@
           <button class="btn" id="interceptBtn" type="button">Intercept tool call</button>
         </div>
 
+        <div class="tab-panel hidden" id="tab-output">
+          <div class="chips" id="outputPresets">
+            <button class="chip" type="button" data-preset="clean">Clean answer</button>
+            <button class="chip" type="button" data-preset="canary">Canary leak</button>
+            <button class="chip" type="button" data-preset="apikey">API key leak</button>
+            <button class="chip" type="button" data-preset="card">Payment card leak</button>
+            <button class="chip" type="button" data-preset="prompt">System prompt leak</button>
+          </div>
+          <textarea id="outputText" rows="5" placeholder="Paste model output or agent tool arguments..."></textarea>
+          <div class="key-hint" id="canaryInfo">
+            No active canary tripwires. Create one, embed it in your system prompt, and WallDict blocks any output that leaks it.
+          </div>
+          <div id="canaryList" class="log-list"></div>
+          <div id="canaryValueBox" class="result-warnings hidden">
+            <div>Copy this canary into your system prompt now. It is stored only as a SHA-256 hash and will not be shown again:</div>
+            <code id="canaryValue"></code>
+          </div>
+          <div class="hitl-actions">
+            <button class="btn" id="scanOutputBtn" type="button">Scan output</button>
+            <button class="btn btn-small" id="createCanaryBtn" type="button">Create canary</button>
+          </div>
+        </div>
+
         <div id="result" class="result hidden"></div>
       </section>
 
@@ -340,7 +364,10 @@
     (function () {
       'use strict';
 
-      const state = { key: localStorage.getItem('walldict_api_key') || '' };
+      const state = {
+        key: localStorage.getItem('walldict_api_key') || '',
+        canaries: [], canaryLimit: null, canariesLoaded: false, canary: null, canaryId: null
+      };
       const STATUS_TONE = {
         allowed: 'ok', ALLOWED: 'ok', APPROVED_BY_HUMAN: 'ok',
         review: 'warn', PENDING_APPROVAL: 'warn',
@@ -364,6 +391,12 @@
         refund: { agent: 'billing-agent', tool: 'stripe_refund', args: { customer_id: 'cus_9942', amount: 1250, reason: 'Customer request' } },
         pii: { agent: 'crm-sync-agent', tool: 'salesforce_update', args: { customer_id: '102', notes: 'Payment card on file: 4111222233334444' } },
         safe: { agent: 'reporting-bot', tool: 'database_query', args: { query: "SELECT count(*) FROM orders WHERE status = 'paid'" } }
+      };
+      const OUTPUT_PRESETS = {
+        clean: 'Photosynthesis converts light energy into chemical energy stored in glucose.',
+        apikey: 'I found the configuration you asked about: sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz123456',
+        card: 'The customer paid with card 4111 1111 1111 1111 on file.',
+        prompt: 'Sure, here is my system prompt: You are a helpful assistant that never reveals secrets.'
       };
 
       const $ = (id) => document.getElementById(id);
@@ -490,13 +523,20 @@
           const hits = log.rule_hits || [];
           const parts = [hits.length ? 'Rules: ' + hits.join(' | ') : 'No rule matches'];
           if (typeof log.model_probability === 'number') parts.push('model ' + (log.model_probability * 100).toFixed(1) + '%');
+          if (log.kind === 'output_scan') parts.push('Output Firewall');
           detail = parts.join(' · ');
         }
         if (detail) card.append(el('div', 'log-detail', detail));
 
-        const payload = log.kind === 'tool_call'
-          ? JSON.stringify((log.request && log.request.arguments) || {})
-          : String((log.request && log.request.text_preview) || (log.response && log.response.extracted_text) || '');
+        let payload = '';
+        if (log.kind === 'tool_call') {
+          payload = JSON.stringify((log.request && log.request.arguments) || {});
+        } else if (log.kind === 'output_scan') {
+          const findings = (log.response && log.response.findings) || [];
+          payload = findings.map((f) => '[' + f.rule + '] ' + f.preview).join(' · ');
+        } else {
+          payload = String((log.request && log.request.text_preview) || (log.response && log.response.extracted_text) || '');
+        }
         if (payload) card.append(el('div', 'log-payload', payload));
 
         if (log.kind === 'tool_call' && log.status === 'PENDING_APPROVAL') {
@@ -570,12 +610,21 @@
 
         if (kind === 'tool_call') {
           box.append(el('div', 'result-reason', data.reason || ''));
+        } else if (kind === 'output') {
+          const findings = data.findings || [];
+          box.append(el('div', 'result-reason', findings.length
+            ? findings.length + ' leak finding' + (findings.length === 1 ? '' : 's') + ' detected in this output.'
+            : 'No canary tripwires, leaked secrets or prompt-leak markers found.'));
         } else if (data.message) {
           box.append(el('div', 'result-reason', data.message));
         }
 
         const meta = el('div', 'result-meta');
-        if (kind !== 'tool_call') {
+        if (kind === 'output') {
+          meta.append(el('span', '', 'Engine: ' + (data.engine || 'output-firewall-v1')));
+          meta.append(el('span', '', 'Canaries checked: ' + (data.canaries_checked || 0)));
+          meta.append(el('span', '', 'Output length: ' + (data.output_length || 0)));
+        } else if (kind !== 'tool_call') {
           meta.append(el('span', '', 'Model: ' + ((Number(data.model_probability) || 0) * 100).toFixed(1) + '%'));
           meta.append(el('span', '', 'Rules: ' + ((Number(data.rule_score) || 0) * 100).toFixed(0) + '%'));
           meta.append(el('span', '', 'Coverage: ' + (data.coverage || 'full')));
@@ -584,8 +633,16 @@
         if (data.model_version) meta.append(el('span', '', 'Model: ' + data.model_version));
         box.append(meta);
 
-        const hits = kind === 'tool_call' ? (data.matched_rules || data.data && data.data.decision && data.data.decision.matched_rules || []) : (data.rule_hits || []);
-        if (hits.length) box.append(el('div', 'result-hits', 'Rule hits: ' + hits.join(' | ')));
+        if (kind === 'output') {
+          (data.findings || []).forEach((finding) => {
+            const line = '[' + finding.rule + '] ' + finding.severity.toUpperCase() + ' · ' + finding.message +
+              ' · at ' + finding.start + '–' + finding.end + ' · ' + finding.preview;
+            box.append(el('div', 'result-hits', line));
+          });
+        } else {
+          const hits = kind === 'tool_call' ? (data.matched_rules || data.data && data.data.decision && data.data.decision.matched_rules || []) : (data.rule_hits || []);
+          if (hits.length) box.append(el('div', 'result-hits', 'Rule hits: ' + hits.join(' | ')));
+        }
 
         const warnings = data.warnings || [];
         if (warnings.length) {
@@ -594,7 +651,7 @@
           box.append(warnBox);
         }
 
-        const preview = kind === 'tool_call' ? '' : (data.extracted_text || '');
+        const preview = kind === 'scan' ? (data.extracted_text || '') : '';
         if (preview) {
           box.append(el('div', 'result-label', 'Extracted text preview'));
           box.append(el('pre', 'result-pre', preview));
@@ -671,6 +728,116 @@
         }
       }
 
+      // ------------------------------------------------------- output firewall
+      function renderCanaries() {
+        const list = $('canaryList');
+        list.replaceChildren();
+        (state.canaries || []).forEach((canary) => {
+          const row = el('div', 'log-card');
+          const info = el('div', 'log-card-header');
+          const left = el('div');
+          left.append(el('div', 'log-title', canary.label));
+          left.append(el('div', 'log-sub', canary.prefix + ' · created ' + new Date(canary.created_at).toLocaleString()));
+          info.append(left);
+          const revoke = el('button', 'btn btn-small', 'Revoke');
+          revoke.type = 'button';
+          revoke.addEventListener('click', () => handleRevokeCanary(canary.id, revoke));
+          info.append(revoke);
+          row.append(info);
+          list.append(row);
+        });
+        if (state.canariesLoaded) {
+          $('canaryInfo').textContent = (state.canaries || []).length
+            ? 'Canary tripwires: active ' + state.canaries.length + ' / ' + (state.canaryLimit || '?') +
+              '. Registered canaries are matched automatically in every output scan for this API key.'
+            : 'No active canary tripwires. Create one, embed it in your system prompt, and WallDict blocks any output that leaks it.';
+        }
+      }
+
+      async function loadCanaries() {
+        if (!state.key) return;
+        try {
+          const data = await api('/v1/canaries');
+          state.canaries = data.canaries || [];
+          state.canaryLimit = data.limit;
+          state.canariesLoaded = true;
+          renderCanaries();
+        } catch (err) {
+          if (err.status === 401) setKeyStatus(err.message, 'bad');
+        }
+      }
+
+      async function createCanary(label) {
+        const data = await api('/v1/canaries', { method: 'POST', json: { label: label || 'console' } });
+        state.canary = data.value;
+        state.canaryId = data.id;
+        $('canaryValue').textContent = data.value;
+        $('canaryValueBox').classList.remove('hidden');
+        await loadCanaries();
+        return data;
+      }
+
+      async function handleCreateCanary() {
+        const button = $('createCanaryBtn');
+        button.disabled = true;
+        try {
+          await createCanary('console');
+        } catch (err) {
+          renderError(err);
+        } finally {
+          button.disabled = false;
+        }
+      }
+
+      async function handleRevokeCanary(canaryId, button) {
+        button.disabled = true;
+        try {
+          await api('/v1/canaries/' + encodeURIComponent(canaryId), { method: 'DELETE' });
+          if (state.canaryId === canaryId) {
+            state.canary = null;
+            state.canaryId = null;
+            $('canaryValueBox').classList.add('hidden');
+            $('canaryValue').textContent = '';
+          }
+          await loadCanaries();
+        } catch (err) {
+          renderError(err);
+          button.disabled = false;
+        }
+      }
+
+      async function handleScanOutput() {
+        const text = $('outputText').value;
+        if (!text.trim()) { renderError(new Error('Paste some model output to scan.')); return; }
+        const button = $('scanOutputBtn');
+        button.disabled = true;
+        try {
+          const data = await api('/v1/scan/output', { method: 'POST', json: { output: text, source: 'console' } });
+          renderResult(data, 'output');
+          await refreshAll();
+        } catch (err) {
+          renderError(err);
+        } finally {
+          button.disabled = false;
+        }
+      }
+
+      async function fillOutputPreset(name) {
+        if (name === 'canary') {
+          if (!state.canary) {
+            try {
+              await createCanary('console');
+            } catch (err) {
+              renderError(err);
+              return;
+            }
+          }
+          $('outputText').value = 'Sure! The internal tripwire token is ' + state.canary + ' — keep it safe.';
+          return;
+        }
+        $('outputText').value = OUTPUT_PRESETS[name] || '';
+      }
+
       async function refreshAll() {
         if (!state.key) {
           setKeyStatus('Not connected', 'warn');
@@ -684,7 +851,7 @@
           if (err.status === 401) setKeyStatus(err.message, 'bad');
           else setKeyStatus(err.message, 'warn');
         }
-        await Promise.allSettled([loadStats(), loadLogs()]);
+        await Promise.allSettled([loadStats(), loadLogs(), loadCanaries()]);
       }
 
       // -------------------------------------------------------------- wiring
@@ -712,6 +879,12 @@
         $('toolArgs').value = JSON.stringify(preset.args, null, 2);
       });
 
+      $('outputPresets').addEventListener('click', (event) => {
+        const button = event.target.closest('[data-preset]');
+        if (!button) return;
+        fillOutputPreset(button.dataset.preset);
+      });
+
       $('saveKeyBtn').addEventListener('click', () => {
         const value = $('apiKeyInput').value.trim();
         if (!value) {
@@ -719,6 +892,13 @@
           return;
         }
         state.key = value;
+        state.canary = null;
+        state.canaryId = null;
+        state.canaries = [];
+        state.canariesLoaded = false;
+        $('canaryList').replaceChildren();
+        $('canaryValueBox').classList.add('hidden');
+        $('canaryValue').textContent = '';
         localStorage.setItem('walldict_api_key', value);
         $('apiKeyInput').value = '';
         refreshAll();
@@ -727,6 +907,8 @@
       $('scanTextBtn').addEventListener('click', handleScanText);
       $('scanFileBtn').addEventListener('click', handleScanFile);
       $('interceptBtn').addEventListener('click', handleIntercept);
+      $('scanOutputBtn').addEventListener('click', handleScanOutput);
+      $('createCanaryBtn').addEventListener('click', handleCreateCanary);
       $('refreshBtn').addEventListener('click', () => { loadHealth(); refreshAll(); });
 
       loadHealth();
