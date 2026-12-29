@@ -18,7 +18,7 @@ jobs:
       # present, all 64 tests run.
       WALLDICT_ALLOW_MISSING_MODEL: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-python@v5
         with:
