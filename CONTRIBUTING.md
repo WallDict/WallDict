@@ -28,9 +28,10 @@ python -m venv .venv
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt -r requirements-dev.txt
 
-# Model weights are not committed to git (268 MB). Either:
-python scripts/fetch_model.py --repo <hf-user>/walldict-v3   # once published, or
-# ...train your own (see training/README / docs/TRAINING_OPTIONS.md)
+# Model weights are not committed to git (268 MB). Fetch v3 from the
+# "model-v3" GitHub release (or pass --repo <hf-user>/walldict-v3 for Hugging Face):
+python scripts/fetch_model.py
+# ...or train your own (see docs/TRAINING_OPTIONS.md)
 ```
 
 Run the gateway: `python -m gateway` (http://127.0.0.1:8000, console at `/`,

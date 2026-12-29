@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use WallDict in research, products or security evaluations, please cite it as below."
+title: "WallDict: Input, Agent and Output Firewall for LLM Applications"
+type: software
+authors:
+  - name: "WallDict"
+    website: "https://github.com/WallDict"
+repository-code: "https://github.com/WallDict/WallDict"
+url: "https://github.com/WallDict/WallDict"
+license: MIT
+version: 4.1.0
+date-released: "2026-12-29"
+keywords:
+  - llm-security
+  - prompt-injection
+  - ai-firewall
+  - guardrails
+  - agent-security
+  - distilbert

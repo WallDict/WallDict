@@ -3,7 +3,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/)
 [![Tests](https://img.shields.io/badge/tests-64%20passing-brightgreen.svg)](#tests)
-[![CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/ci.yml)
+[![CI](https://github.com/WallDict/WallDict/actions/workflows/ci.yml/badge.svg)](https://github.com/WallDict/WallDict/actions/workflows/ci.yml)
+[![GitHub stars](https://img.shields.io/github/stars/WallDict/WallDict?style=flat)](https://github.com/WallDict/WallDict/stargazers)
 
 WallDict is an open-source AI firewall API that guards the whole LLM/agent
 loop. One service, one API key, **three firewalls**:
@@ -83,10 +84,10 @@ python -m venv .venv
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
 
-# Model weights are NOT committed to git (268 MB). If models/v3/model.safetensors
-# is missing, download it from Hugging Face once the model repo is published
-# (see docs/OPEN_SOURCE.md), or train your own model (see Training below):
-#   python scripts/fetch_model.py --repo <hf-user>/walldict-v3
+# Model weights are NOT committed to git (268 MB). Fetch the published v3
+# weights from the "model-v3" GitHub release (or pass --repo on HF_USER/walldict-v3
+# for a Hugging Face mirror, or train your own — see Training below):
+python scripts/fetch_model.py
 
 # Start the API + console (default 127.0.0.1:8000)
 python -m gateway
@@ -280,6 +281,8 @@ file."`) scored 0.9995 during smoke testing — see
 [`docs/MODEL_ROADMAP.md`](docs/MODEL_ROADMAP.md) for the improvement plan.
 
 Full report: `logs/eval_report.json` and `logs/_eval_v3_after_preprocess.txt`.
+Model details, known failure modes and weights license:
+[`docs/MODEL_CARD.md`](docs/MODEL_CARD.md).
 
 ---
 
@@ -318,7 +321,8 @@ The OpenAI guard proxy has its own variables (`UPSTREAM_BASE_URL`,
 ## Docker deployment
 
 ```bash
-cp .env.example .env    # set WALLDICT_ADMIN_KEY (and CORS origins) in .env
+python scripts/fetch_model.py   # on a fresh clone: weights are not in git (needed for the image build)
+cp .env.example .env            # set WALLDICT_ADMIN_KEY (and CORS origins) in .env
 docker compose up -d --build
 curl http://127.0.0.1:8000/health
 docker compose exec walldict python -m gateway.cli create-key --name first-key --plan pro
@@ -355,7 +359,7 @@ from scratch). The loop:
 `python training/cloud/make_upload_zip.py` builds a ~4 MB kit to run
 `training/cloud/WallDict_Train_v4.ipynb` on **Kaggle's free T4 GPU** (30 GPU-h/week)
 or a ~$0.10–$0.30 rented RunPod/Vast GPU. `data/v4_seed_examples.csv` includes
-40 fresh rows targeting the known weak spots.
+42 fresh rows targeting the known weak spots.
 
 - Cheap GPU options, prices and cost math: [`docs/TRAINING_OPTIONS.md`](docs/TRAINING_OPTIONS.md)
 - Model improvement plan and base-model experiments: [`docs/MODEL_ROADMAP.md`](docs/MODEL_ROADMAP.md)
@@ -425,7 +429,7 @@ WallDict/
 ├── scripts/fetch_model.py     # download model weights from Hugging Face
 ├── data/                      # authored seeds + fixed exam + README (provenance & licenses)
 ├── models/                    # manifest.json + model configs; weights via HF (git-ignored)
-├── docs/                      # INTEGRATIONS, OUTPUT_FIREWALL, OPEN_SOURCE, LAUNCH_PLAN, MODEL_ROADMAP, TRAINING_OPTIONS
+├── docs/                      # INTEGRATIONS, OUTPUT_FIREWALL, MODEL_CARD, OPEN_SOURCE, LAUNCH_PLAN, MODEL_ROADMAP, TRAINING_OPTIONS
 ├── tests/                     # pytest suite (64 tests)
 ├── .github/                   # CI workflow, issue + PR templates
 ├── CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, CHANGELOG.md, LICENSE
@@ -454,6 +458,7 @@ WallDict/
 
 - [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md) — OpenAI guard proxy, MCP server, Python client
 - [`docs/OUTPUT_FIREWALL.md`](docs/OUTPUT_FIREWALL.md) — canary tripwires, rule table, masked findings, limits
+- [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md) — model v3 details, evaluation, known failure modes, license
 - [`docs/OPEN_SOURCE.md`](docs/OPEN_SOURCE.md) — publishing on GitHub + Hugging Face, license choice, launch checklist
 - [`docs/LAUNCH_PLAN.md`](docs/LAUNCH_PLAN.md) — hosting, pricing, Stripe wiring, security/privacy/legal checklist, GTM
 - [`docs/MODEL_ROADMAP.md`](docs/MODEL_ROADMAP.md) — honest metrics, v4 experiments, base-model choices

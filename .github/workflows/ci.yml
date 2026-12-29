@@ -30,15 +30,16 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt -r requirements-dev.txt
 
-      # Model weights are not committed to git. Set the repository variable
-      # WALLDICT_HF_REPO (Settings -> Secrets and variables -> Actions -> Variables)
-      # to your Hugging Face model repo (e.g. your-name/walldict-v3) to download
-      # them and run the full suite. Without it, model-dependent tests are skipped.
-      - name: Fetch model weights (optional)
-        if: ${{ vars.WALLDICT_HF_REPO != '' }}
-        run: python scripts/fetch_model.py --repo "${{ vars.WALLDICT_HF_REPO }}"
+      # Model weights (268 MB) are not committed to git. By default they are
+      # fetched from the public "model-v3" GitHub release of this repository.
+      # Set the repository variable WALLDICT_HF_REPO to use a Hugging Face mirror.
+      - name: Fetch model weights
+        run: |
+          if [ -n "${{ vars.WALLDICT_HF_REPO }}" ]; then
+            python scripts/fetch_model.py --repo "${{ vars.WALLDICT_HF_REPO }}"
+          else
+            python scripts/fetch_model.py
+          fi
 
       - name: Run tests
-        env:
-          WALLDICT_ALLOW_MISSING_MODEL: ${{ vars.WALLDICT_HF_REPO == '' && '1' || '0' }}
         run: python -m pytest -q

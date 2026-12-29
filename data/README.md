@@ -53,9 +53,11 @@ license. Rebuilding them locally requires network access to Hugging Face.
 When you redistribute generated CSV files (including inside the cloud training
 kit zip), include this attribution and comply with the CC-BY-SA-3.0/GFDL terms
 for the wikitext-derived rows. Model weights trained on mixed data are
-generally treated as a separate artifact, but if you publish weights on Hugging
-Face, state the training data sources in the model card and choose a license
-compatible with the Apache-2.0 base model (Apache-2.0 or MIT are common).
+generally treated as a separate artifact. The v3 weights published on the
+`model-v3` GitHub release are distributed under Apache-2.0 (the license of the
+`distilbert-base-uncased` base model); see [`docs/MODEL_CARD.md`](../docs/MODEL_CARD.md).
+If you publish derived weights, state the training data sources and keep a
+compatible license.
 
 `logs/review_queue.csv` receives prompts submitted through `POST /v1/feedback`
 at runtime — treat it as potentially user data and never commit it.

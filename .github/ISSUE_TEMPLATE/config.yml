@@ -1,8 +1,8 @@
 blank_issues_enabled: true
 contact_links:
   - name: Report a security vulnerability (private)
-    url: https://github.com/OWNER/REPO/security/advisories/new
+    url: https://github.com/WallDict/WallDict/security/advisories/new
     about: Please report bypasses and other vulnerabilities privately, not in public issues. See SECURITY.md.
   - name: False positive / false negative feedback
-    url: https://github.com/OWNER/REPO/blob/main/CONTRIBUTING.md
+    url: https://github.com/WallDict/WallDict/blob/main/CONTRIBUTING.md
     about: Read how to submit misclassified prompts (with no real secrets or personal data) so the model can be improved.

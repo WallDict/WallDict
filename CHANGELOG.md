@@ -6,6 +6,21 @@ All notable changes to WallDict are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+* `docs/MODEL_CARD.md` (v3 intended use, metrics, failure modes, weights
+  license) and `CITATION.cff`.
+* `.github/dependabot.yml` for monthly pip and GitHub Actions updates.
+* Model weights v3 published as assets of the `model-v3` GitHub release;
+  `scripts/fetch_model.py` now downloads them by default (Hugging Face via
+  `--repo` / `WALLDICT_HF_REPO`, or any `--base-url`). CI fetches the weights
+  and runs the full 64-test suite.
+
+### Changed
+
+* Repository published at https://github.com/WallDict/WallDict; MIT copyright
+  holder set to `WallDict`, CI badge and issue-template links updated.
+
 ## [4.1.0] - 2026-12-29
 
 ### Added
@@ -94,6 +109,6 @@ All notable changes to WallDict are documented here. The format follows
   nightly retraining pipeline and evaluation reports. See `legacy/`,
   `logs/eval_report.json` and `docs/MODEL_ROADMAP.md`.
 
-[Unreleased]: https://github.com/OWNER/REPO/compare/v4.1.0...HEAD
-[4.1.0]: https://github.com/OWNER/REPO/releases/tag/v4.1.0
-[4.0.0]: https://github.com/OWNER/REPO/releases/tag/v4.0.0
+[Unreleased]: https://github.com/WallDict/WallDict/compare/v4.1.0...HEAD
+[4.1.0]: https://github.com/WallDict/WallDict/releases/tag/v4.1.0
+[4.0.0]: https://github.com/WallDict/WallDict/releases/tag/v4.0.0
