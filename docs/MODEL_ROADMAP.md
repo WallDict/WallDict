@@ -146,7 +146,7 @@ the 68-case exam):
 | `microsoft/deberta-v3-small` | Better English NLU than DistilBERT; often better on injection benchmarks | Heavier/slower CPU (~3–5×), needs `sentencepiece`, more VRAM |
 | `microsoft/deberta-v3-base` | Stronger still | ~184M params; only if latency budget allows; measure before shipping |
 | `protectai/deberta-v3-base-prompt-injection-v2` (external) | Useful baseline/teacher to compare against; public prompt-injection model | Third-party license/terms; not tuned on your policy/data; do not silently swap it in |
-| ONNX / int8 quantized export | 2–4× faster CPU inference, smaller memory, cheaper hosting | Extra export/eval step; verify parity on your eval set |
+| ONNX / int8 quantized export | 2–4× faster CPU inference, smaller memory, lower hosting requirements | Extra export/eval step; verify parity on your eval set |
 
 Avoid training a transformer from scratch, and don't jump to large LLM judges
 for every request — cost and latency explode. If you ever need a second-stage
@@ -188,7 +188,7 @@ Each run is one cheap/free cloud GPU session (see `docs/TRAINING_OPTIONS.md`).
 ## 4. What “more advanced training” should NOT mean right now
 
 - Not training from scratch (wasteful; loses pretrained language knowledge).
-- Not a bigger monthly GPU subscription before you have the data.
+- Not a bigger GPU machine before you have the data.
 - Not optimizing on `redteam_test.csv` (overfitting to 68 items).
 - Not claiming “99% accurate” in sales copy. Say what is measured:
   “rules + fine-tuned DistilBERT; 90% of our 68-case adversarial exam caught

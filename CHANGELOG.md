@@ -23,8 +23,10 @@ All notable changes to WallDict are documented here. The format follows
 * Repository published at https://github.com/WallDict/WallDict; MIT copyright
   holder set to `WallDict`, CI badge and issue-template links updated.
 * Plans are documented as quota profiles only: removed pricing, billing,
-  payment and monetization wording from README and docs; quota error messages
-  now say "raise this key's plan" instead of mentioning billing or upgrades.
+  payment and monetization wording from README, docs and the cloud-training
+  guide (training pages keep free vs. on-demand options and time estimates);
+  quota error messages now say "raise this key's plan" instead of mentioning
+  billing or upgrades.
 
 ### Notes
 

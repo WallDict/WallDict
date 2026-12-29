@@ -1,7 +1,7 @@
 """Merge data/v4_seed_examples.csv into data/prompts.csv (deduped, idempotent).
 
 Safe to run multiple times; rows already present (case-insensitive) are skipped.
-Used by the cloud training notebook and the paid-GPU instructions in
+Used by the cloud training notebook and the on-demand GPU instructions in
 training/cloud/README.md. Your local copy is untouched unless you run it here.
 
 Usage:

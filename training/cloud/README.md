@@ -1,10 +1,10 @@
-# Cloud training kit (free / cheap GPU — no local GPU needed)
+# Cloud training kit (free or on-demand GPU — no local GPU needed)
 
-Train WallDict v4 (or any next version) on a rented or free cloud GPU, then bring
-the trained weights back into your local repo. Nothing here runs automatically;
-you press **Run** when you want to train.
+Train WallDict v4 (or any next version) on a free or on-demand cloud GPU, then
+bring the trained weights back into your local repo. Nothing here runs
+automatically; you press **Run** when you want to train.
 
-For current price comparisons and sources, see [`docs/TRAINING_OPTIONS.md`](../../docs/TRAINING_OPTIONS.md).
+For provider options and sources, see [`docs/TRAINING_OPTIONS.md`](../../docs/TRAINING_OPTIONS.md).
 
 ## What is in this folder
 
@@ -84,18 +84,16 @@ baseline in `logs/_eval_v3_after_preprocess.txt` before promoting it.
    to `/content/WallDict`; the last cell triggers a browser download of `walldict-v4.zip`.
 
 Free Colab has no guaranteed quota and can disconnect idle sessions; for a
-one-off 15–30 minute run it usually works fine. Don't pay for Colab Pro just
-for this.
+one-off 15–30 minute run the free T4 tier usually works fine.
 
 ---
 
-## Option C — Cheapest paid GPU (RunPod / Vast.ai, ~$0.10–$0.30 per run)
+## Option C — On-demand GPU (RunPod / Vast.ai)
 
-Use this when free queues are annoying or you want a normal terminal. Rent a
-single **RTX 3090 (24 GB)** or **RTX 4090 (24 GB)** with a PyTorch/CUDA template
-that already has GPU PyTorch installed. On 28 Dec 2026 RunPod Community Cloud
-listed the RTX 3090 around **$0.22/h** and RTX 4090 around **$0.34/h**; Vast.ai
-RTX 4090 offers were roughly **$0.33–$0.45/h** median (prices move daily).
+Use this when free queues are busy or you want a normal terminal. Use a single
+**RTX 3090 (24 GB)** or **RTX 4090 (24 GB)** with a PyTorch/CUDA template that
+already has GPU PyTorch installed. Check the provider's current terms and set a
+spending cap on the account before starting.
 
 On the rented box:
 
@@ -120,12 +118,13 @@ python training/evaluate.py
 zip -r walldict-v4.zip models/v4 models/manifest.json logs/eval_report.json
 ```
 
-Download `walldict-v4.zip`, **terminate the pod** (billing is per second/minute
-while it runs), then extract the zip into your local `WallDict` folder.
+Download `walldict-v4.zip`, then **terminate the instance immediately** (cloud
+GPUs are metered while running), and extract the zip into your local `WallDict`
+folder.
 
-**Estimated cost:** DistilBERT v4 on an RTX 3090/4090 takes roughly 8–20 minutes
-→ about **$0.03–$0.12**. Even a multilingual DistilBERT or DeBERTa-v3-small
-experiment stays well under $1. See `docs/TRAINING_OPTIONS.md` for the math.
+**Estimated time:** DistilBERT v4 on an RTX 3090/4090 takes roughly 8–20
+minutes. Multilingual DistilBERT and DeBERTa-v3 variants take longer — see
+`docs/TRAINING_OPTIONS.md`.
 
 ---
 

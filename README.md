@@ -373,10 +373,11 @@ from scratch). The loop:
 [`training/cloud/README.md`](training/cloud/README.md):
 `python training/cloud/make_upload_zip.py` builds a ~4 MB kit to run
 `training/cloud/WallDict_Train_v4.ipynb` on **Kaggle's free T4 GPU** (30 GPU-h/week)
-or a ~$0.10–$0.30 rented RunPod/Vast GPU. `data/v4_seed_examples.csv` includes
-42 fresh rows targeting the known weak spots.
+or an on-demand RunPod/Vast GPU if the free queue is busy.
+`data/v4_seed_examples.csv` includes 42 fresh rows targeting the known weak
+spots.
 
-- Cheap GPU options, prices and cost math: [`docs/TRAINING_OPTIONS.md`](docs/TRAINING_OPTIONS.md)
+- Free and on-demand cloud GPU options: [`docs/TRAINING_OPTIONS.md`](docs/TRAINING_OPTIONS.md)
 - Model improvement plan and base-model experiments: [`docs/MODEL_ROADMAP.md`](docs/MODEL_ROADMAP.md)
 
 Nightly automation: `training/nightly_pipeline.py` merges feedback/arena
@@ -442,7 +443,7 @@ WallDict/
 │   ├── evaluate.py            # held-out + red-team exam
 │   ├── nightly_pipeline.py    # feedback merge → train → gate
 │   ├── download_datasets.py, augment_attacks.py  # rebuild third-party training CSVs locally
-│   └── cloud/                 # free/cheap cloud GPU kit (notebook + upload zip builder)
+│   └── cloud/                 # free/on-demand cloud GPU kit (notebook + upload zip builder)
 ├── evolve/redteam_agent.py    # red-team generator/scanner
 ├── scripts/fetch_model.py     # download model weights (GitHub release by default, HF optional)
 ├── data/                      # authored seeds + fixed exam + README (provenance & licenses)
@@ -481,7 +482,7 @@ WallDict/
 - [`docs/OPEN_SOURCE.md`](docs/OPEN_SOURCE.md) — publishing on GitHub + model weights, license choice, release checklist
 - [`docs/HOSTING.md`](docs/HOSTING.md) — optional self-hosting: deployment, TLS, backups, scaling, security/privacy checklist
 - [`docs/MODEL_ROADMAP.md`](docs/MODEL_ROADMAP.md) — honest metrics, v4 experiments, base-model choices
-- [`docs/TRAINING_OPTIONS.md`](docs/TRAINING_OPTIONS.md) — free/cheap cloud GPU options and cost math
+- [`docs/TRAINING_OPTIONS.md`](docs/TRAINING_OPTIONS.md) — free and on-demand cloud GPU options
 - [`training/cloud/README.md`](training/cloud/README.md) — step-by-step Kaggle/Colab/RunPod training kit
 - [`data/README.md`](data/README.md) — dataset provenance and licenses
 
