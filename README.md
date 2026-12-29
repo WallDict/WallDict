@@ -23,8 +23,8 @@ limiting, persistent audit log, usage stats, feedback capture, a web console at
 
 > **Honesty note:** performance numbers below are measured on our own datasets
 > and a fixed 68-case red-team exam. They are not a guarantee on your traffic,
-> and the known limitations are listed at the bottom. Billing is **not** wired
-> yet — plans are assigned manually. See [`docs/LAUNCH_PLAN.md`](docs/LAUNCH_PLAN.md).
+> and the known limitations are listed at the bottom. Plans are simple quota
+> profiles assigned per API key (see [Usage limits](#usage-limits-plans)).
 
 ---
 
@@ -84,14 +84,26 @@ python -m venv .venv
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
 
-# Model weights are NOT committed to git (268 MB). Fetch the published v3
-# weights from the "model-v3" GitHub release (or pass --repo on HF_USER/walldict-v3
-# for a Hugging Face mirror, or train your own — see Training below):
+# Model weights are NOT committed to git (268 MB). Fetch v3 from the
+# "model-v3" GitHub release once its assets are published (or pass
+# --repo HF_USER/walldict-v3 for a Hugging Face mirror, --base-url URL for any
+# HTTP host, or train your own — see Training below):
 python scripts/fetch_model.py
 
 # Start the API + console (default 127.0.0.1:8000)
 python -m gateway
 ```
+
+> **Model weights notice:** the 268 MB v3 classifier checkpoint is not stored
+> in git. `scripts/fetch_model.py` downloads it from this repository's
+> `model-v3` release when published (the release is prepared as a draft until
+> the maintainer uploads `models/v3/model.safetensors` — see
+> [`docs/OPEN_SOURCE.md` §3](docs/OPEN_SOURCE.md#3-model-weights-github-release-assets--optional-hugging-face-mirror)),
+> or from `--repo` (Hugging Face) / `--base-url` (any HTTP host). Without
+> weights the gateway starts in degraded mode (`/health` reports
+> `model_loaded: false`; scan endpoints return `503`), and you can reproduce
+> v3 with the training pipeline (`training/prepare_data.py`,
+> `training/train.py`, or the Kaggle notebook in `training/cloud/`).
 
 In a second terminal, create an API key (shown once — save it):
 
@@ -242,17 +254,19 @@ and flags to `logs/review_queue.csv`.
 
 ---
 
-## Plans and limits (suggested pricing — billing not wired)
+## Usage limits (plans)
 
-| Plan | Price (suggested) | Requests/min | Requests/month | Max upload | Max canaries |
-|---|---|---|---|---|---|
-| `free` | $0 | 30 | 1,000 | 5 MB | 3 |
-| `pro` | $49/month | 300 | 50,000 | 20 MB | 25 |
-| `enterprise` | from $499/month or custom | 2,000 | unlimited | 50 MB | 100 |
+| Plan | Requests/min | Requests/month | Max upload | Max canaries |
+|---|---|---|---|---|
+| `free` | 30 | 1,000 | 5 MB | 3 |
+| `pro` | 300 | 50,000 | 20 MB | 25 |
+| `enterprise` | 2,000 | unlimited | 50 MB | 100 |
 
-Limits live in `gateway/config.py`. There is no Stripe integration yet — assign
-plans with the CLI or admin API. See [`docs/LAUNCH_PLAN.md`](docs/LAUNCH_PLAN.md)
-for the billing plan and launch checklist.
+Limits live in `gateway/config.py`. Plans are simply quota profiles assigned to
+an API key with the CLI (`python -m gateway.cli create-key --plan ...`,
+`set-plan <key_id> <plan>`) or the admin API (`PATCH /v1/admin/keys/{id}`).
+WallDict is self-hostable MIT-licensed software; the plan names are labels for
+these limit profiles.
 
 ---
 
@@ -321,7 +335,7 @@ The OpenAI guard proxy has its own variables (`UPSTREAM_BASE_URL`,
 ## Docker deployment
 
 ```bash
-python scripts/fetch_model.py   # on a fresh clone: weights are not in git (needed for the image build)
+python scripts/fetch_model.py   # needed before the image build; weights are not in git (see notice above)
 cp .env.example .env            # set WALLDICT_ADMIN_KEY (and CORS origins) in .env
 docker compose up -d --build
 curl http://127.0.0.1:8000/health
@@ -331,8 +345,9 @@ docker compose exec walldict python -m gateway.cli create-key --name first-key -
 The image installs CPU-only PyTorch, Tesseract OCR, `models/v3` (current) and
 runs as a non-root user with healthcheck on `/health/ready`. Port 8000 is bound
 to localhost — put Caddy/nginx in front for HTTPS. See
-[`docs/LAUNCH_PLAN.md`](docs/LAUNCH_PLAN.md) for hosting, TLS, backups, scaling
-(SQLite → Postgres, in-memory limiter → Redis) and the Stripe billing plan.
+[`docs/HOSTING.md`](docs/HOSTING.md) for hosting, TLS, backups, scaling
+(SQLite → Postgres, in-memory limiter → Redis) and the security/privacy
+checklist.
 
 > The Dockerfile has not been built on this Windows machine (Docker not
 > installed here). Build it first on the target Linux host.
@@ -386,7 +401,10 @@ lifecycle, hash-only storage, secret/card/prompt-leak rules, audit, limits) and
 the integrations (guard proxy input/output/tool guards, approvals, streaming,
 fail-closed behaviour, MCP protocol + stdio handshake, Python client). Model
 weights are not in git; if they are missing and `WALLDICT_ALLOW_MISSING_MODEL=1`
-the model-dependent tests are skipped. Plus a live smoke test was run against a
+the model-dependent tests are skipped. CI fetches the weights from the
+`model-v3` release when it is public and otherwise skips the model-dependent
+tests with a warning (50 run, 14 skipped), so the badge stays green while the
+weights are pending upload. Plus a live smoke test was run against a
 real server process and a real LLM through the guard proxy (injection blocked,
 a real tool call held for human approval).
 
@@ -426,10 +444,10 @@ WallDict/
 │   ├── download_datasets.py, augment_attacks.py  # rebuild third-party training CSVs locally
 │   └── cloud/                 # free/cheap cloud GPU kit (notebook + upload zip builder)
 ├── evolve/redteam_agent.py    # red-team generator/scanner
-├── scripts/fetch_model.py     # download model weights from Hugging Face
+├── scripts/fetch_model.py     # download model weights (GitHub release by default, HF optional)
 ├── data/                      # authored seeds + fixed exam + README (provenance & licenses)
-├── models/                    # manifest.json + model configs; weights via HF (git-ignored)
-├── docs/                      # INTEGRATIONS, OUTPUT_FIREWALL, MODEL_CARD, OPEN_SOURCE, LAUNCH_PLAN, MODEL_ROADMAP, TRAINING_OPTIONS
+├── models/                    # manifest.json + model configs; weights not committed (git-ignored)
+├── docs/                      # INTEGRATIONS, OUTPUT_FIREWALL, MODEL_CARD, OPEN_SOURCE, HOSTING, MODEL_ROADMAP, TRAINING_OPTIONS
 ├── tests/                     # pytest suite (64 tests)
 ├── .github/                   # CI workflow, issue + PR templates
 ├── CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, CHANGELOG.md, LICENSE
@@ -441,12 +459,13 @@ WallDict/
 
 ## Known limitations (not yet built)
 
-- **Billing:** no Stripe checkout/webhooks; plans are manual. Suggested prices only.
+- **Plan management:** quota tiers (`free`/`pro`/`enterprise`) are assigned manually via the CLI or admin API; there is no self-serve signup or automated tier management.
 - **Notifications:** no Slack/email alerts for pending approvals; approvals are via API or console.
 - **Scale:** SQLite + in-process rate limiter = single-node. Move to Postgres/Redis and multiple workers as traffic grows.
 - **OCR:** image OCR requires the Tesseract binary on the host; without it images are scanned for metadata/embedded strings only and report `partial`/`none` coverage. Image-only PDFs without selectable text return `review`; no PDF OCR.
 - **Extraction:** encrypted PDFs and legacy `.doc` are rejected with clear errors. Formula-heavy or scanned PDFs can extract poorly (`coverage` reports it).
 - **Model accuracy:** English-focused DistilBERT; translation attacks and fiction-framed jailbreaks are known weak spots; OOD benign text can be over-confidently blocked. Not a complete security boundary — combine with output filtering, least-privilege tools and human review.
+- **Model weights hosting:** the 268 MB v3 checkpoint is not committed to git. `scripts/fetch_model.py` targets the `model-v3` GitHub release (prepared as a draft; upload `models/v3/model.safetensors` and publish it to enable fresh-clone downloads and full CI), or you can host the weights yourself via `--repo` / `--base-url` or train v3 with the provided pipeline.
 - **Agent firewall:** policy rules are starter regex/numeric policies; no per-customer custom policy editor yet.
 - **Output firewall:** deterministic regex + Luhn + canary hash matching, not ML. It deliberately blocks test card numbers and documentation-style example keys; prompt-leak markers are review-only; only payment cards are treated as PII (not a general DLP engine). Streaming responses are not output-scanned by the proxy.
 - **Integrations:** the guard proxy is synchronous per process and non-streaming for tool/output guards; MCP tools are advisory (the model chooses to call them); approvals are polled, with no webhooks yet.
@@ -459,8 +478,8 @@ WallDict/
 - [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md) — OpenAI guard proxy, MCP server, Python client
 - [`docs/OUTPUT_FIREWALL.md`](docs/OUTPUT_FIREWALL.md) — canary tripwires, rule table, masked findings, limits
 - [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md) — model v3 details, evaluation, known failure modes, license
-- [`docs/OPEN_SOURCE.md`](docs/OPEN_SOURCE.md) — publishing on GitHub + Hugging Face, license choice, launch checklist
-- [`docs/LAUNCH_PLAN.md`](docs/LAUNCH_PLAN.md) — hosting, pricing, Stripe wiring, security/privacy/legal checklist, GTM
+- [`docs/OPEN_SOURCE.md`](docs/OPEN_SOURCE.md) — publishing on GitHub + model weights, license choice, release checklist
+- [`docs/HOSTING.md`](docs/HOSTING.md) — optional self-hosting: deployment, TLS, backups, scaling, security/privacy checklist
 - [`docs/MODEL_ROADMAP.md`](docs/MODEL_ROADMAP.md) — honest metrics, v4 experiments, base-model choices
 - [`docs/TRAINING_OPTIONS.md`](docs/TRAINING_OPTIONS.md) — free/cheap cloud GPU options and cost math
 - [`training/cloud/README.md`](training/cloud/README.md) — step-by-step Kaggle/Colab/RunPod training kit

@@ -8,8 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Plan limits. Prices are suggested launch pricing (see docs/LAUNCH_PLAN.md);
-# billing itself is not wired into the API yet.
+# Plan limit profiles (quota tiers). Plans are assigned per API key with the
+# CLI or admin API; the names are labels for these limits only.
 PLANS: dict[str, dict] = {
     "free": {"requests_per_minute": 30, "requests_per_month": 1_000, "max_upload_mb": 5, "max_canaries": 3},
     "pro": {"requests_per_minute": 300, "requests_per_month": 50_000, "max_upload_mb": 20, "max_canaries": 25},

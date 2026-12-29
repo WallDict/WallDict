@@ -29,7 +29,8 @@ pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt -r requirements-dev.txt
 
 # Model weights are not committed to git (268 MB). Fetch v3 from the
-# "model-v3" GitHub release (or pass --repo <hf-user>/walldict-v3 for Hugging Face):
+# "model-v3" GitHub release once published (or pass --repo <hf-user>/walldict-v3
+# for Hugging Face, or --base-url URL for any HTTP host):
 python scripts/fetch_model.py
 # ...or train your own (see docs/TRAINING_OPTIONS.md)
 ```

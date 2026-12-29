@@ -112,7 +112,7 @@ class OutputFirewall:
         if active >= cap:
             raise CanaryLimitReached(
                 f"Canary limit reached ({cap} active canaries on the {plan} plan). "
-                "Revoke one with DELETE /v1/canaries/{id} or upgrade your plan."
+                "Revoke one with DELETE /v1/canaries/{id} or raise this key's plan."
             )
         clean_label = " ".join((label or "default").split())[:80] or "default"
         value = generate_canary()

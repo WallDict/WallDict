@@ -1,18 +1,9 @@
 version: 2
+# GitHub Actions are kept up to date automatically. Python dependencies are
+# upgraded manually as a tested set: requirements files record the versions
+# validated with the model, gateway and tests, and Dependabot's ">= latest"
+# bumps would raise minimums to untested releases.
 updates:
-  - package-ecosystem: pip
-    directory: "/"
-    schedule:
-      interval: monthly
-    open-pull-requests-limit: 5
-    groups:
-      python-deps:
-        patterns: ["*"]
-    ignore:
-      # Keep CPU-only PyTorch installed explicitly by CI / documented in requirements.txt.
-      - dependency-name: torch
-      - dependency-name: transformers
-
   - package-ecosystem: github-actions
     directory: "/"
     schedule:

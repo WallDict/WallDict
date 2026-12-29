@@ -3,7 +3,7 @@
 SQLite keeps the MVP deployable as a single container with a mounted volume.
 All access goes through short-lived connections so it is safe to call from
 FastAPI's worker threads. For multi-node deployments swap this layer for
-Postgres (see docs/LAUNCH_PLAN.md).
+Postgres (see docs/HOSTING.md).
 """
 
 from __future__ import annotations

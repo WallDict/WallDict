@@ -7,13 +7,21 @@ should read [`CONTRIBUTING.md`](../CONTRIBUTING.md) instead.
 
 > **Publication status (29 Dec 2026):** published at
 > **https://github.com/WallDict/WallDict** under the MIT License
-> (`Copyright (c) 2026 WallDict`). The v3 model weights are attached to the
-> [`model-v3`](https://github.com/WallDict/WallDict/releases/tag/model-v3)
-> GitHub release, so `python scripts/fetch_model.py` works on a fresh clone and
-> CI runs the full 64-test suite. Optional follow-ups: mirror the weights to
-> Hugging Face (set repository variable `WALLDICT_HF_REPO`) and train v4 on
-> Kaggle. The steps below are kept as the reference runbook (including for
-> forks).
+> (`Copyright (c) 2026 WallDict`), with release **v4.1.0**, CI, branch
+> protection (`tests` check), private vulnerability reporting, Discussions and
+> topics configured.
+>
+> **Model weights are not uploaded yet.** The `model-v3` release is prepared as
+> a **draft** (title, notes and the three small files: `config.json`,
+> `tokenizer.json`, `tokenizer_config.json`), but the 268 MB
+> `model.safetensors` has not been attached — the connection used for publishing
+> only uploads to GitHub at ~50 KB/s (~90 minutes for the file). Until the draft
+> is published, `python scripts/fetch_model.py` returns 404 and CI runs the 50
+> non-model tests while skipping the 14 model-dependent tests with a warning.
+> To finish, see the two commands in §3 Option A. Optional follow-ups:
+> Hugging Face mirror (set repository variable `WALLDICT_HF_REPO`) and Kaggle
+> v4 training. The steps below are kept as the reference runbook (including
+> for forks).
 
 ---
 
@@ -40,9 +48,9 @@ practical pieces are:
 
 | License | What it allows | When to choose it |
 |---|---|---|
-| **MIT** (current) | Anyone can use, modify, redistribute, including in closed-source commercial products, with attribution. No patent grant clause. | Maximum adoption, integrations, community contributions, portfolio visibility. Others *can* run a paid hosted WallDict without giving back. |
-| **Apache-2.0** | Same permissiveness + explicit patent grant + NOTICE requirements. | If corporate users / their legal teams are a target; still permissive. Good fit for infra/security tools. |
-| **AGPL-3.0** | Permissive for internal use, but if someone offers a modified WallDict as a network service they must publish their changes. | If you want to prevent cloud providers from reselling a closed hosted version and want to keep a hosted moat. Companies often avoid AGPL internally. |
+| **MIT** (current) | Anyone can use, modify, redistribute, including in closed-source products, with attribution. No patent grant clause. | Maximum adoption, integrations, community contributions, portfolio visibility. |
+| **Apache-2.0** | Same permissiveness + explicit patent grant + NOTICE requirements. | If corporate users or their legal teams want an explicit patent grant; still permissive. Good fit for infra/security tools. |
+| **AGPL-3.0** | Permissive for internal use, but if someone offers a modified WallDict as a network service they must publish their changes. | If you want modifications of a network-deployed version to be published back. Some companies avoid AGPL internally. |
 
 Changing the license later is possible but requires consent from all
 contributors (easy while it is just you). For the first public release:
@@ -51,10 +59,6 @@ contributors (easy while it is just you). For the first public release:
   name or organization; leave the year `2026`).
 * To switch to Apache-2.0/AGPL: replace `LICENSE` with the full license text
   and update the badge/link in `README.md`.
-
-**Open-source does not mean giving up monetization:** you can still sell a
-hosted/API version, support/SLA, managed approvals, custom model training or
-enterprise features. With MIT, others can also host it — that is the tradeoff.
 
 ---
 
@@ -71,9 +75,11 @@ enterprise features. With MIT, others can also host it — that is the tradeoff.
 * `data/README.md` — data provenance, third-party dataset licenses and
   regeneration steps.
 * `.github/workflows/ci.yml` — GitHub Actions test workflow (fetches model
-  weights and runs all 64 tests).
+  weights when the release is public and runs all 64 tests; otherwise skips
+  the 14 model-dependent tests with a warning and runs the other 50).
 * `.github/ISSUE_TEMPLATE/*`, `.github/pull_request_template.md`,
-  `.github/dependabot.yml`.
+  `.github/dependabot.yml` (GitHub Actions updates only; Python dependencies
+  are upgraded manually as a tested set).
 * `scripts/fetch_model.py` — downloads model weights from the `model-v3`
   GitHub release by default (Hugging Face via `--repo` / `WALLDICT_HF_REPO`).
 * `CITATION.cff` — lets GitHub show a "Cite this repository" button.
@@ -84,7 +90,7 @@ enterprise features. With MIT, others can also host it — that is the tradeoff.
 
 | Item | Why | Where it lives |
 |---|---|---|
-| `models/v*/model.safetensors` (~268 MB each) | Too large for normal git; binary weights | Attached to the `model-v3` GitHub release (§3); optional Hugging Face mirror |
+| `models/v*/model.safetensors` (~268 MB each) | Too large for normal git; binary weights | `model-v3` GitHub release (§3) — draft prepared, `model.safetensors` upload pending; optional Hugging Face mirror |
 | `.venv/` | Local environment | Recreate with `python -m venv` |
 | `.env`, `data/*.db*` | Secrets / local runtime state | Ignored |
 | `data/train.csv`, `data/eval.csv`, `data/external_*.csv` (large generated ones) | Third-party data with other licenses (CC-BY-SA/GFDL, see `data/README.md`) | Rebuild with `training/download_datasets.py`, `training/augment_attacks.py`, `training/prepare_data.py` |
@@ -121,25 +127,37 @@ enterprise features. With MIT, others can also host it — that is the tradeoff.
 
 ## 3. Model weights: GitHub release assets + optional Hugging Face mirror
 
-Model weights are **not committed to git**. They are attached as assets to a
-dedicated GitHub release tag **`model-v3`** (4 files: `config.json`,
-`tokenizer.json`, `tokenizer_config.json`, `model.safetensors`, ~268 MB).
-GitHub release assets allow files up to 2 GB, while git history does not.
-`python scripts/fetch_model.py` and CI download from that release by default,
-so a fresh clone needs no extra configuration.
+Model weights are **not committed to git**. The designated home is a dedicated
+GitHub release tag **`model-v3`** (4 files: `config.json`, `tokenizer.json`,
+`tokenizer_config.json`, `model.safetensors`, ~268 MB). GitHub release assets
+allow files up to 2 GB, while git history does not. `python
+scripts/fetch_model.py` and CI download from that release by default, so once
+the release is public a fresh clone needs no extra configuration.
 
-### Option A — GitHub release assets (already set up)
+**Current state:** tag `model-v3` and a **draft release** exist on GitHub with
+the three small files; `model.safetensors` is still only local
+(`models/v3/model.safetensors`). Until the two commands below are run, the
+default download URL returns 404 and CI skips model-dependent tests.
+
+### Option A — GitHub release assets
 
 ```powershell
-# Publish / refresh the weights release (maintainers only):
-gh release create model-v3 models/v3/config.json models/v3/tokenizer.json `
-  models/v3/tokenizer_config.json models/v3/model.safetensors `
-  --title "WallDict model weights v3 (DistilBERT)" `
-  --notes "Weights for WallDict v3 (distilbert-base-uncased fine-tune). See docs/MODEL_CARD.md. Weights license: Apache-2.0." `
-  --latest=false
+# Finish the prepared draft (maintainers, from the repo root, with gh logged in):
+gh release upload model-v3 models/v3/model.safetensors     # ~268 MB; no resume — re-run if interrupted
+gh release edit model-v3 --draft=false --latest=false      # publish it (keeps v4.1.0 as Latest)
+```
+
+Verify and refresh CI:
+
+```powershell
+python scripts/fetch_model.py        # now downloads all four files into models/v3/
+gh run list --workflow ci.yml --branch main --limit 1
+gh run rerun <run-id>                # re-runs the latest CI run with the weights available (all 64 tests)
 ```
 
 To replace assets later: `gh release upload model-v3 <file> --clobber`.
+Forks/re-creates can make the release from scratch:
+`gh release create model-v3 models/v3/config.json models/v3/tokenizer.json models/v3/tokenizer_config.json models/v3/model.safetensors --title "WallDict model weights v3 (DistilBERT)" --notes-file <notes> --latest=false`.
 When a new model (e.g. v4 trained on Kaggle) is promoted to
 `models/manifest.json`, create a release `model-v4`, update
 `DEFAULT_RELEASE_TAG` in `scripts/fetch_model.py` and `docs/MODEL_CARD.md`, then
@@ -214,15 +232,21 @@ python -m pytest -q          # full suite should pass
    * Features: **Issues** on, **Discussions** on, **Wiki** off.
    * Security → **Private vulnerability reporting** on (so `SECURITY.md`
      advisories work) and Dependabot alerts on.
-   * Actions → allowed (default). CI downloads the `model-v3` release assets
-     and runs all 64 tests. Optionally add repository **variable**
-     `WALLDICT_HF_REPO` = `WallDict/walldict-v3` to prefer a Hugging Face
-     mirror instead.
-   * Branch protection for `main`: require the `tests` check to pass.
-4. **Releases**: `v4.1.0` (software, with `CHANGELOG.md` notes) and `model-v3`
-   (model weights, marked non-latest). Create the next release with
+   * Actions → allowed (default). CI tries to download the `model-v3` release
+     assets and runs all 64 tests when the release is public; until then it
+     prints a warning and runs the 50 non-model tests (14 skipped).
+     Optionally add repository **variable** `WALLDICT_HF_REPO` =
+     `WallDict/walldict-v3` to prefer a Hugging Face mirror instead.
+   * Branch protection for `main`: `tests` status check required (strict),
+     force pushes and deletions blocked, conversation resolution required,
+     admins not enforced.
+   * Dependabot: monthly GitHub Actions updates (pip is excluded so
+     requirements stay at their tested versions).
+4. **Releases**: `v4.1.0` (published, Latest, with `CHANGELOG.md` notes) and
+   `model-v3` (draft model weights, marked non-latest once published). Create
+   the next release with
    `gh release create vX.Y.Z --title "WallDict vX.Y.Z" --notes-file ...`.
-5. **Verify a fresh clone works**:
+5. **Verify a fresh clone works** (after the model weights release is public):
    ```powershell
    git clone https://github.com/WallDict/WallDict.git
    cd WallDict
@@ -256,9 +280,10 @@ python -m pytest -q          # full suite should pass
   `good first issue`, `data`, `integration`), close with the fix commit/version.
 * **Governance for more maintainers** — once others contribute regularly,
   add `MAINTAINERS.md` / GitHub teams and agree on review rules.
-* **Billing/hosted plan** — `docs/LAUNCH_PLAN.md` covers Stripe wiring,
-  hosting, TLS, backups, scaling and legal checklist when you are ready to
-  sell a hosted version.
+* **Optional self-hosting** — if you decide to deploy it somewhere,
+  `docs/HOSTING.md` covers a single-container deployment, TLS, backups,
+  scaling and a security/privacy checklist. Hosting is optional; the project
+  works locally and has no hosted service or account system.
 
 ---
 

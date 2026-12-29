@@ -10,7 +10,7 @@
 | Training rows | 10,838 |
 | Held-out eval rows | 2,616 (deterministic hash split) |
 | Runtime | CPU by default (`WALLDICT_DEVICE=cpu`), a few ms per short prompt |
-| Weights download | `python scripts/fetch_model.py` (assets of the [`model-v3`](https://github.com/WallDict/WallDict/releases/tag/model-v3) release, ~268 MB) |
+| Weights distribution | Not stored in git. `python scripts/fetch_model.py` downloads them from the [`model-v3`](https://github.com/WallDict/WallDict/releases/tag/model-v3) release once it is published (currently a draft awaiting `model.safetensors` — see `docs/OPEN_SOURCE.md` §3), or from `--repo` / `--base-url` (~268 MB). |
 | Role in WallDict | Layer 2 of the Input Firewall; fused with deterministic rules (`risk = min(1, (m + r)/2 + 0.3 * max(m, r))`) |
 | Weights license | Apache-2.0 (consistent with the DistilBERT base model). Repository code is MIT. |
 

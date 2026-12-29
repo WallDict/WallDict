@@ -56,9 +56,9 @@ Out of scope / not vulnerabilities (please open a normal issue instead):
 
 * Misclassification of a benign prompt as malicious (false positive) or a
   known weak detection category without a concrete bypass.
-* Missing features listed in the README "Known limitations" (no billing,
-  no webhooks, SQLite single-node, streaming responses not covered by the
-  proxy's tool/output guards, etc.).
+* Missing features listed in the README "Known limitations" (no self-serve
+  signup, no webhooks, SQLite single-node, streaming responses not covered by
+  the proxy's tool/output guards, etc.).
 * Vulnerabilities in third-party dependencies with no exploit path in
   WallDict (report those upstream).
 * Denial of service from simply sending huge volumes of traffic without a

@@ -9,17 +9,30 @@ All notable changes to WallDict are documented here. The format follows
 ### Added
 
 * `docs/MODEL_CARD.md` (v3 intended use, metrics, failure modes, weights
-  license) and `CITATION.cff`.
-* `.github/dependabot.yml` for monthly pip and GitHub Actions updates.
-* Model weights v3 published as assets of the `model-v3` GitHub release;
-  `scripts/fetch_model.py` now downloads them by default (Hugging Face via
-  `--repo` / `WALLDICT_HF_REPO`, or any `--base-url`). CI fetches the weights
-  and runs the full 64-test suite.
+  license), `CITATION.cff` and `docs/HOSTING.md` (optional self-hosting guide,
+  replacing the old `docs/LAUNCH_PLAN.md`).
+* `.github/dependabot.yml` for monthly GitHub Actions updates (Python
+  dependencies are upgraded manually as a tested set).
+* `scripts/fetch_model.py` now downloads v3 weights from this repository's
+  `model-v3` GitHub release by default (Hugging Face via `--repo` /
+  `WALLDICT_HF_REPO`, or any `--base-url`); CI fetches them and runs all 64
+  tests when the release is public.
 
 ### Changed
 
 * Repository published at https://github.com/WallDict/WallDict; MIT copyright
   holder set to `WallDict`, CI badge and issue-template links updated.
+* Plans are documented as quota profiles only: removed pricing, billing,
+  payment and monetization wording from README and docs; quota error messages
+  now say "raise this key's plan" instead of mentioning billing or upgrades.
+
+### Notes
+
+* The `model-v3` release is currently a **draft** with `config.json`,
+  `tokenizer.json` and `tokenizer_config.json`; the 268 MB
+  `models/v3/model.safetensors` still needs to be uploaded and the release
+  published (`docs/OPEN_SOURCE.md` §3). Until then CI prints a warning and runs
+  the 50 non-model tests (14 skipped).
 
 ## [4.1.0] - 2026-12-29
 
@@ -93,8 +106,8 @@ All notable changes to WallDict are documented here. The format follows
   persistent SQLite audit log, usage/stats endpoints, feedback capture, admin
   API + CLI, web console, OpenAPI docs.
 * Legacy `/v2` and `/v3` routes kept for the nightly pipeline.
-* Dockerfile, docker-compose, `.env.example`, launch plan, model roadmap and
-  cloud training kit (Kaggle/Colab/RunPod notebook + upload zip builder).
+* Dockerfile, docker-compose, `.env.example`, self-hosting guide, model roadmap
+  and cloud training kit (Kaggle/Colab/RunPod notebook + upload zip builder).
 * 33 tests.
 
 ### Changed

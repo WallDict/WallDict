@@ -136,7 +136,7 @@ def enforce_billable(request: Request, principal: Principal) -> None:
                     "code": "monthly_quota_exceeded",
                     "message": (
                         f"Monthly quota exceeded ({monthly} requests on the {principal.plan} plan). "
-                        "Upgrade your plan or wait for the next billing month."
+                        "Raise this key's plan or wait for the next month."
                     ),
                 },
             )

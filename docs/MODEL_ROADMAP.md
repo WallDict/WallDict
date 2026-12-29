@@ -158,7 +158,7 @@ judge, run it only on the gray zone (`0.15 ≤ risk < 0.85`).
   stabilizes; keep PyTorch for training/eval.
 - The gateway currently runs inference under a lock on one CPU process. Scale by
   running multiple worker processes behind a load balancer (move rate limiting
-  to Redis, DB to Postgres — see `docs/LAUNCH_PLAN.md`).
+  to Redis, DB to Postgres — see `docs/HOSTING.md`).
 - Batch is not used for live requests; single-request CPU latency measured in
   smoke tests was ~0.2–1s for short prompts on this laptop CPU. Measure on the
   target VM before promising SLAs.

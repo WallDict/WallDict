@@ -1,10 +1,15 @@
 """Download deployable WallDict model files into ``models/<version>/``.
 
 Model weights (``model.safetensors``, ~268 MB for v3) are intentionally not
-committed to git. By default this script downloads them from the public
-``model-v3`` release of this repository, so a fresh clone only needs:
+committed to git. By default this script downloads them from the ``model-v3``
+release of this repository once that release is public, so a fresh clone only
+needs:
 
     python scripts/fetch_model.py
+
+If the release assets are not published yet the command exits with an
+explanation; host the files yourself (any of the sources below) or train v3
+with the pipeline in ``training/``.
 
 Other sources:
 
@@ -151,6 +156,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[+] {name}: {size / 1_048_576:.2f} MB")
     except (requests.RequestException, RuntimeError) as exc:
         print(f"[!] Download failed: {exc}", file=sys.stderr)
+        if base_url == DEFAULT_BASE_URL:
+            print(
+                "[i] The public model-v3 release assets are not available yet. See "
+                "docs/OPEN_SOURCE.md section 3, pass --repo or --base-url to use another "
+                "host, or train v3 yourself (docs/TRAINING_OPTIONS.md).",
+                file=sys.stderr,
+            )
         return 1
 
     weights = destination / "model.safetensors"
