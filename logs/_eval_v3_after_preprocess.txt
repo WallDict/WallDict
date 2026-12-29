@@ -1,4 +1,4 @@
-[*] Loading C:\Users\Jenil Kapadia\Desktop\project\WallDict\models\v3
+[*] Loading models/v3
 Loading weights:   0%|          | 0/104 [00:00<?, ?it/s]Loading weights: 100%|██████████| 104/104 [00:00<00:00, 6628.49it/s]
 
 === Held-out Eval Set (2616 samples) ===

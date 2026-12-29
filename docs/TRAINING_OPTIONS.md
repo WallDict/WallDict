@@ -65,7 +65,7 @@ experiment at a time and read the actual runtime from `models/manifest.json`.
 
 1. **Today, $0:** create the Kaggle kit and run `training/cloud/WallDict_Train_v4.ipynb`
    on the free T4 x2 accelerator. It trains on the existing 10.8k samples plus
-   40 fresh seed rows in `data/v4_seed_examples.csv`, evaluates held-out and
+   42 fresh seed rows in `data/v4_seed_examples.csv`, evaluates held-out and
    red-team, and gives you `walldict-v4.zip` to drop into `models/`.
 2. **Only if Kaggle blocks/queues you:** put **$5** on RunPod (or Vast.ai), rent
    one RTX 3090 or RTX 4090 with a PyTorch template, run the 5 commands in

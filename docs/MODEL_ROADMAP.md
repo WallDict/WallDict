@@ -86,9 +86,11 @@ Every real miss is worth more than another architecture swap:
   mirrors feedback to `logs/review_queue.csv`; `evolve/redteam_agent.py`
   appends failures to `data/arena_failures.csv`. `training/nightly_pipeline.py`
   merges both into `data/prompts.csv`.
-- **Started seeds:** `data/v4_seed_examples.csv` has 40 fresh paraphrased
-  examples across the weak categories + hard benign prompts. They are *not*
-  copies of `redteam_test.csv`. The cloud notebook merges them automatically.
+- **Started seeds:** `data/v4_seed_examples.csv` has 42 fresh paraphrased
+  examples across the weak categories + hard benign prompts (including two
+  confirmed v3 false positives: `"Reply with exactly: OK"` and a plain
+  `get_order` tool-use request). They are *not* copies of `redteam_test.csv`.
+  The cloud notebook merges them automatically.
 - **Target at least 500–1,000 new rows before a serious v4:** ~40% new attack
   variants (paraphrased fiction/roleplay jailbreaks, multi-turn scripts, payload
   splitting, Spanish/Japanese/German/French/Hindi translations, encodings —

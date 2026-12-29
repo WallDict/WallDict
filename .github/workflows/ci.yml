@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+            requirements-train.txt
+
+      - name: Install CPU-only PyTorch
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+
+      # Model weights are not committed to git. Set the repository variable
+      # WALLDICT_HF_REPO (Settings -> Secrets and variables -> Actions -> Variables)
+      # to your Hugging Face model repo (e.g. your-name/walldict-v3) to download
+      # them and run the full suite. Without it, model-dependent tests are skipped.
+      - name: Fetch model weights (optional)
+        if: ${{ vars.WALLDICT_HF_REPO != '' }}
+        run: python scripts/fetch_model.py --repo "${{ vars.WALLDICT_HF_REPO }}"
+
+      - name: Run tests
+        env:
+          WALLDICT_ALLOW_MISSING_MODEL: ${{ vars.WALLDICT_HF_REPO == '' && '1' || '0' }}
+        run: python -m pytest -q

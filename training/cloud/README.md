@@ -11,13 +11,27 @@ For current price comparisons and sources, see [`docs/TRAINING_OPTIONS.md`](../.
 | File | Purpose |
 |---|---|
 | `make_upload_zip.py` | Builds `walldict_cloud_kit.zip` (~4.3 MB) containing only `data/`, `detection/`, `training/`, `evolve/`, `models/manifest.json`, requirements. No local venv, no large `models/v3` weights needed. |
-| `WallDict_Train_v4.ipynb` | End-to-end notebook: locate repo → install deps → merge 40 new seed rows → `prepare_data.py` → `train.py` → `evaluate.py` → zip result for download. |
+| `WallDict_Train_v4.ipynb` | End-to-end notebook: locate repo → install deps → merge 42 new seed rows → `prepare_data.py` → `train.py` → `evaluate.py` → zip result for download. |
 | `merge_seed_examples.py` | Idempotently merges `data/v4_seed_examples.csv` into `data/prompts.csv` (deduped, case-insensitive). |
 
-`data/v4_seed_examples.csv` holds 40 hand-written, fresh examples (24 attacks,
-16 hard benign) aimed at v3's measured weak spots. They are **not** copies of
+`data/v4_seed_examples.csv` holds 42 hand-written, fresh examples (24 attacks,
+18 hard benign, including two confirmed v3 false positives from a live proxy
+smoke test) aimed at v3's measured weak spots. They are **not** copies of
 `redteam_test.csv`, so the exam stays held out. They are only a starter: real
 customer feedback from `/v1/feedback` and red-team runs is worth more.
+
+> **Fresh clone?** The large generated datasets (`data/train.csv`,
+> `data/eval.csv`, `data/external_attacks.csv`, `data/external_benign.csv`,
+> `data/external_augmented.csv`) come from third-party sources and are **not**
+> committed to git (see [`data/README.md`](../../data/README.md)). Rebuild them
+> once on your PC before building the kit:
+>
+> ```powershell
+> pip install -r requirements-train.txt
+> python training/download_datasets.py
+> python training/augment_attacks.py
+> python training/prepare_data.py
+> ```
 
 ---
 

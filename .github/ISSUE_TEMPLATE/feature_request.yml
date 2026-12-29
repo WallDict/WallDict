@@ -1,0 +1,36 @@
+name: Feature request
+description: Suggest an idea or a new detection/sample/integration.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      placeholder: Describe your use case and why the current features are not enough.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      placeholder: API shape, config flag, new rule, integration, docs, etc.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Input Firewall (rules/model/data)
+        - Agent Firewall (policies/approvals)
+        - Output Firewall (canaries/leaks)
+        - Integrations (proxy/MCP/client)
+        - Console / DX
+        - Training / evaluation
+        - Docs
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Optional. Any workarounds you are using today?

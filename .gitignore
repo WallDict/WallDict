@@ -30,5 +30,15 @@ data/*.db-wal
 # Runtime / build artifacts
 walldict_cloud_kit.zip
 walldict-v4.zip
+logs/review_queue.csv
+logs/decisions.csv
+logs/*.log
 logs/review_queue_export.csv
 *.rar
+
+# Generated training datasets (third-party licensed sources; rebuild locally — see data/README.md)
+data/train.csv
+data/eval.csv
+data/external_attacks.csv
+data/external_benign.csv
+data/external_augmented.csv

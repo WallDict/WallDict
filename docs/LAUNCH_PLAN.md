@@ -1,16 +1,22 @@
 # WallDict launch plan — from working API to paying customers
 
-Status checked 28 Dec 2026. This is the gap list between the working v4.0.0
+Status checked 29 Dec 2026. This is the gap list between the working v4.1.0
 gateway in this repo and a production SaaS that can take money.
 
 **Already built and tested locally:**
 - Unified API: Input Firewall (`/v1/scan/text`, `/v1/scan/file`) + Agent Firewall
-  (`/v1/intercept`, `/v1/approvals/*`, `/v1/policies`) + legacy `/v2`/`/v3` routes.
+  (`/v1/intercept`, `/v1/approvals/*`, `/v1/policies`) + Output Firewall
+  (`/v1/scan/output`, `/v1/canaries`) + legacy `/v2`/`/v3` routes.
+- Integrations: OpenAI-compatible guard proxy, stdio MCP server, Python client
+  (see `docs/INTEGRATIONS.md`).
 - API keys (hashed at rest, shown once, revoke, change plan), plans + quotas
-  (per-minute rate limit + monthly request quota + upload size caps), usage
-  counters, persistent audit log, approval queue, feedback loop, CSV mirrors.
-- Console dashboard at `/`, OpenAPI docs at `/docs`, admin API + CLI.
-- Tests (33 passing) and a live-process smoke test.
+  (per-minute rate limit + monthly request quota + upload size caps + canary
+  caps), usage counters, persistent audit log, approval queue, feedback loop,
+  CSV mirrors.
+- Console dashboard at `/` (Input/Agent/Output tabs), OpenAPI docs at `/docs`,
+  admin API + CLI.
+- Tests (64 passing) and a live-process smoke test with a real LLM through the
+  guard proxy.
 - Dockerfile + docker-compose.yml + `.env.example` + requirements files.
 
 **Not yet done (cannot be verified from this machine):**

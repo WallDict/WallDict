@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -41,8 +42,14 @@ def app(settings):
 
 @pytest.fixture(scope="session")
 def client(app):
-    # Entering the context triggers lifespan -> loads models/v3 once for the whole session.
+    # Entering the context triggers lifespan -> loads the newest model in models/manifest.json once.
     with TestClient(app) as test_client:
+        if not app.state.scans.model_loaded and os.getenv("WALLDICT_ALLOW_MISSING_MODEL") == "1":
+            pytest.skip(
+                "Model weights are not available in this checkout. Run "
+                "`python scripts/fetch_model.py --repo <hf-repo>` (see docs/OPEN_SOURCE.md) "
+                "to enable the model-dependent tests."
+            )
         yield test_client
 
 

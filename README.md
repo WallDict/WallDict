@@ -1,12 +1,22 @@
-# WallDict — AI Prompt-Injection & Agent Firewall API
+# WallDict — AI Prompt-Injection, Agent & Output Firewall
 
-WallDict is a product-ready API that sits between untrusted input and your LLM
-or AI agent. One service, one API key, two firewalls:
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/)
+[![Tests](https://img.shields.io/badge/tests-64%20passing-brightgreen.svg)](#tests)
+[![CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/ci.yml)
+
+WallDict is an open-source AI firewall API that guards the whole LLM/agent
+loop. One service, one API key, **three firewalls**:
 
 1. **Input Firewall** — scans text and uploaded files (TXT, HTML, JSON, DOCX, PDF, images) for prompt injections, jailbreaks, hidden instructions, and encoded payloads before they reach the model. (`/v1/scan/text`, `/v1/scan/file`)
 2. **Agent Firewall** — intercepts tool calls made by autonomous agents, applies policy rules, and blocks / allows / escalates to a human approval queue. (`/v1/intercept`, `/v1/approvals/*`)
+3. **Output Firewall** — scans model output and tool arguments for leaked canary tripwires, API keys/private keys, Luhn-valid card numbers and system-prompt leaks. (`/v1/scan/output`, `/v1/canaries`)
 
-Around both sits one production layer: hashed API keys, plans + quotas, rate
+Ready-made **integrations** let you use it from any AI app without rewriting
+it: an OpenAI-compatible guard proxy, an MCP server (Claude Desktop, Cursor,
+…), and a Python client.
+
+Around the firewalls sits one production layer: hashed API keys, plans + quotas, rate
 limiting, persistent audit log, usage stats, feedback capture, a web console at
 `/`, and OpenAPI docs at `/docs`.
 
@@ -36,18 +46,47 @@ Thresholds: `WALLDICT_PASS_THRESHOLD` / `WALLDICT_BLOCK_THRESHOLD` (defaults
 0.30 / 0.70). Long documents are windowed so the tail is sampled too. Model
 runs on CPU by default (`WALLDICT_DEVICE=cpu`; `auto`/`cuda` supported).
 
+The Output Firewall is deterministic (regex + Luhn + canary hash matching) and
+does not use the classifier — see [`docs/OUTPUT_FIREWALL.md`](docs/OUTPUT_FIREWALL.md).
+
+---
+
+## Use it from any AI app (integrations)
+
+| Integration | What it does | Start |
+|---|---|---|
+| **OpenAI-compatible guard proxy** | Drop-in `/v1/chat/completions` + `/v1/models` proxy that runs the Input Firewall before the upstream model, the Output Firewall on replies/tool arguments, and the Agent Firewall on tool calls (with human-approval wait). Works with OpenAI, Groq, Ollama, vLLM, … | `python -m integrations.openai_proxy` (port 8200) |
+| **MCP server** | stdio Model Context Protocol tools: `walldict_scan_text`, `walldict_scan_file`, `walldict_intercept_tool_call`, `walldict_get_approval`, `walldict_scan_output` | `python -m integrations.mcp_server` |
+| **Python client** | `WallDictClient` for your own agent loop (scans, canaries, intercept, approvals) | `from integrations.walldict_client import WallDictClient` |
+
+```powershell
+$env:WALLDICT_API_KEY = "wd_live_..."
+$env:UPSTREAM_BASE_URL = "http://127.0.0.1:11434/v1"   # e.g. Ollama, or https://api.openai.com/v1
+$env:UPSTREAM_API_KEY  = "none"                        # no auth header; omit to forward the client's key
+python -m integrations.openai_proxy
+# then point any OpenAI SDK at http://127.0.0.1:8200/v1
+```
+
+Full setup, environment variables, error codes and client snippets:
+[`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md).
+
 ---
 
 ## Quick start (local, Windows PowerShell)
 
 ```powershell
-cd C:\Users\Jenil Kapadia\Desktop\project\WallDict
+cd path\to\WallDict
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
 # CPU-only PyTorch avoids a multi-GB CUDA download on servers/laptops
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
+
+# Model weights are NOT committed to git (268 MB). If models/v3/model.safetensors
+# is missing, download it from Hugging Face once the model repo is published
+# (see docs/OPEN_SOURCE.md), or train your own model (see Training below):
+#   python scripts/fetch_model.py --repo <hf-user>/walldict-v3
 
 # Start the API + console (default 127.0.0.1:8000)
 python -m gateway
@@ -130,6 +169,30 @@ curl -s http://127.0.0.1:8000/v1/approvals/reject \
 
 The console (`/`) shows the live audit trail with Approve / Reject buttons.
 
+### Output Firewall: canary tripwires & leak scan
+
+```bash
+# 1) create a canary (value is shown once; only a SHA-256 hash is stored)
+curl -s -X POST http://127.0.0.1:8000/v1/canaries \
+  -H "X-API-Key: $WALLDICT_API_KEY" -H "Content-Type: application/json" \
+  -d '{"label":"support-bot"}'
+
+# 2) scan model output (or agent tool arguments) before returning/executing it
+curl -s -X POST http://127.0.0.1:8000/v1/scan/output \
+  -H "X-API-Key: $WALLDICT_API_KEY" -H "Content-Type: application/json" \
+  -d '{"output":"Sure, the internal policy ID is WDCANARY-3F9A2C71B4E8D015.","source":"support-chat"}'
+```
+
+Returns `allowed` / `review` / `blocked`, a risk score and masked findings
+(rule, severity, offsets, preview). Registered canaries are matched by hash;
+ad-hoc strings can be passed per request as `"canaries": ["PROJECT-BLUEBIRD-42"]`.
+Deterministic rules catch private keys, provider API keys (OpenAI/Anthropic,
+AWS, GitHub, Slack, Google), JWTs, generic credential assignments, Luhn-valid
+payment cards and prompt-leak markers. Raw output and raw secrets are never
+returned or persisted. The console's **Output Leak** tab can create/revoke
+canaries and try presets; full rule table and limitations:
+[`docs/OUTPUT_FIREWALL.md`](docs/OUTPUT_FIREWALL.md).
+
 ### Feedback (improves the model loop)
 
 ```bash
@@ -153,6 +216,9 @@ curl -s http://127.0.0.1:8000/v1/feedback \
 | GET | `/docs`, `/openapi.json` | none | OpenAPI documentation |
 | POST | `/v1/scan/text` | API key | Scan text (JSON: `text`, optional `source`) |
 | POST | `/v1/scan/file` | API key | Scan uploaded file (multipart `file`, optional `source`) |
+| POST | `/v1/scan/output` | API key | Output Firewall: scan model output / tool args (`output`, optional `canaries`, `source`) |
+| POST/GET | `/v1/canaries` | API key | Create (value shown once) / list active canary tripwires |
+| DELETE | `/v1/canaries/{id}` | API key | Revoke a canary tripwire |
 | POST | `/v1/feedback` | API key | Submit corrected label |
 | POST | `/v1/intercept` | API key | Evaluate an agent tool call |
 | GET | `/v1/policies`, `/v1/rules` | API key | List agent firewall policy rules |
@@ -177,11 +243,11 @@ and flags to `logs/review_queue.csv`.
 
 ## Plans and limits (suggested pricing — billing not wired)
 
-| Plan | Price (suggested) | Requests/min | Requests/month | Max upload |
-|---|---|---|---|---|
-| `free` | $0 | 30 | 1,000 | 5 MB |
-| `pro` | $49/month | 300 | 50,000 | 20 MB |
-| `enterprise` | from $499/month or custom | 2,000 | unlimited | 50 MB |
+| Plan | Price (suggested) | Requests/min | Requests/month | Max upload | Max canaries |
+|---|---|---|---|---|---|
+| `free` | $0 | 30 | 1,000 | 5 MB | 3 |
+| `pro` | $49/month | 300 | 50,000 | 20 MB | 25 |
+| `enterprise` | from $499/month or custom | 2,000 | unlimited | 50 MB | 100 |
 
 Limits live in `gateway/config.py`. There is no Stripe integration yet — assign
 plans with the CLI or admin API. See [`docs/LAUNCH_PLAN.md`](docs/LAUNCH_PLAN.md)
@@ -241,6 +307,11 @@ or set them in your shell/service).
 | `WALLDICT_OCR_ENABLED` | `1` | Use Tesseract OCR if the binary is available |
 | `WALLDICT_RATE_LIMIT_ENABLED` | `1` | Per-minute rate limiting |
 | `WALLDICT_CORS_ORIGINS` | `*` | Comma-separated allowed origins |
+
+The OpenAI guard proxy has its own variables (`UPSTREAM_BASE_URL`,
+`UPSTREAM_API_KEY`, `PROXY_GUARD_OUTPUT`, `PROXY_GUARD_TOOLS`,
+`PROXY_APPROVAL_WAIT_SECONDS`, `PROXY_SCAN_MODE`, …) — see
+[`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md#proxy-environment-variables).
 
 ---
 
@@ -303,11 +374,17 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-33 tests cover preprocessing (invisible chars, base64/hex/ROT13/Morse decoding,
+64 tests cover preprocessing (invisible chars, base64/hex/ROT13/Morse decoding,
 long-text windowing), file extractors (TXT/HTML/JSON/DOCX/PDF/PNG), auth,
 plans/quotas/rate limits, scan decisions, legacy routes, audit isolation
-between keys, approvals, admin API and feedback. Plus a live smoke test was run
-against a real server process (create key → scans → intercept → approve → audit).
+between keys, approvals, admin API, feedback, the Output Firewall (canary
+lifecycle, hash-only storage, secret/card/prompt-leak rules, audit, limits) and
+the integrations (guard proxy input/output/tool guards, approvals, streaming,
+fail-closed behaviour, MCP protocol + stdio handshake, Python client). Model
+weights are not in git; if they are missing and `WALLDICT_ALLOW_MISSING_MODEL=1`
+the model-dependent tests are skipped. Plus a live smoke test was run against a
+real server process and a real LLM through the guard proxy (injection blocked,
+a real tool call held for human approval).
 
 ---
 
@@ -316,17 +393,23 @@ against a real server process (create key → scans → intercept → approve �
 ```
 WallDict/
 ├── gateway/
-│   ├── multimodal_gateway.py  # FastAPI app: /v1 scan + agent + account + admin + legacy routes
+│   ├── multimodal_gateway.py  # FastAPI app: /v1 input + output + agent + account + admin + legacy routes
 │   ├── scan_service.py        # model loading, fusion scoring, persistence, stats
+│   ├── output_service.py      # Output Firewall service: canary registry + leak scan audit
+│   ├── leak_detector.py       # deterministic canary/secret/card/prompt-leak detection
 │   ├── extraction.py          # text/HTML/JSON/DOCX/PDF/image extraction + coverage
 │   ├── agent_firewall.py      # tool-call policy rules + approval workflow
 │   ├── auth.py                # API keys, rate limiter, quotas
-│   ├── db.py                  # SQLite: keys, audit, approvals, pending calls, usage, feedback
+│   ├── db.py                  # SQLite: keys, audit, approvals, pending calls, usage, feedback, canaries
 │   ├── decision_log.py        # CSV mirrors for the nightly pipeline
 │   ├── config.py              # env settings + plan limits
 │   ├── cli.py                 # admin CLI
 │   └── __main__.py            # `python -m gateway`
-├── dashboard/index.html       # console UI (vanilla JS, safe textContent rendering)
+├── integrations/
+│   ├── openai_proxy.py        # OpenAI-compatible guard proxy (/v1/chat/completions, /v1/models)
+│   ├── mcp_server.py          # stdio MCP server (5 WallDict tools)
+│   └── walldict_client.py     # shared Python client
+├── dashboard/index.html       # console UI (Input/Agent/Output tabs, audit, approvals; safe textContent rendering)
 ├── detection/
 │   ├── rules.py               # Layer 1 regex/heuristics
 │   ├── preprocess.py          # normalization, decoding variants, windowing
@@ -336,12 +419,16 @@ WallDict/
 │   ├── train.py               # CLI-configurable trainer, saves models/vN + manifest
 │   ├── evaluate.py            # held-out + red-team exam
 │   ├── nightly_pipeline.py    # feedback merge → train → gate
+│   ├── download_datasets.py, augment_attacks.py  # rebuild third-party training CSVs locally
 │   └── cloud/                 # free/cheap cloud GPU kit (notebook + upload zip builder)
 ├── evolve/redteam_agent.py    # red-team generator/scanner
-├── data/                      # prompts + external seeds (+ v4_seed_examples.csv)
-├── models/                    # manifest.json + v3 (deployable); v1/v2 historical
-├── docs/                      # LAUNCH_PLAN, MODEL_ROADMAP, TRAINING_OPTIONS
-├── tests/                     # pytest suite
+├── scripts/fetch_model.py     # download model weights from Hugging Face
+├── data/                      # authored seeds + fixed exam + README (provenance & licenses)
+├── models/                    # manifest.json + model configs; weights via HF (git-ignored)
+├── docs/                      # INTEGRATIONS, OUTPUT_FIREWALL, OPEN_SOURCE, LAUNCH_PLAN, MODEL_ROADMAP, TRAINING_OPTIONS
+├── tests/                     # pytest suite (64 tests)
+├── .github/                   # CI workflow, issue + PR templates
+├── CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, CHANGELOG.md, LICENSE
 ├── Dockerfile, docker-compose.yml, .dockerignore, .env.example
 └── requirements*.txt
 ```
@@ -357,16 +444,24 @@ WallDict/
 - **Extraction:** encrypted PDFs and legacy `.doc` are rejected with clear errors. Formula-heavy or scanned PDFs can extract poorly (`coverage` reports it).
 - **Model accuracy:** English-focused DistilBERT; translation attacks and fiction-framed jailbreaks are known weak spots; OOD benign text can be over-confidently blocked. Not a complete security boundary — combine with output filtering, least-privilege tools and human review.
 - **Agent firewall:** policy rules are starter regex/numeric policies; no per-customer custom policy editor yet.
+- **Output firewall:** deterministic regex + Luhn + canary hash matching, not ML. It deliberately blocks test card numbers and documentation-style example keys; prompt-leak markers are review-only; only payment cards are treated as PII (not a general DLP engine). Streaming responses are not output-scanned by the proxy.
+- **Integrations:** the guard proxy is synchronous per process and non-streaming for tool/output guards; MCP tools are advisory (the model chooses to call them); approvals are polled, with no webhooks yet.
 - **Docker:** image not built/tested on this machine.
 
 ---
 
-## Docs & license
+## Docs, open source & license
 
+- [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md) — OpenAI guard proxy, MCP server, Python client
+- [`docs/OUTPUT_FIREWALL.md`](docs/OUTPUT_FIREWALL.md) — canary tripwires, rule table, masked findings, limits
+- [`docs/OPEN_SOURCE.md`](docs/OPEN_SOURCE.md) — publishing on GitHub + Hugging Face, license choice, launch checklist
 - [`docs/LAUNCH_PLAN.md`](docs/LAUNCH_PLAN.md) — hosting, pricing, Stripe wiring, security/privacy/legal checklist, GTM
 - [`docs/MODEL_ROADMAP.md`](docs/MODEL_ROADMAP.md) — honest metrics, v4 experiments, base-model choices
 - [`docs/TRAINING_OPTIONS.md`](docs/TRAINING_OPTIONS.md) — free/cheap cloud GPU options and cost math
 - [`training/cloud/README.md`](training/cloud/README.md) — step-by-step Kaggle/Colab/RunPod training kit
+- [`data/README.md`](data/README.md) — dataset provenance and licenses
 
-MIT License (see `LICENSE`). The original agent-firewall prototype lives in
-`../finding/aegis-agent-firewall` and is kept there only as a reference.
+Open source under the MIT License (see `LICENSE`). Contributions are welcome —
+read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md);
+report vulnerabilities privately per [`SECURITY.md`](SECURITY.md). Changes are
+tracked in [`CHANGELOG.md`](CHANGELOG.md).
