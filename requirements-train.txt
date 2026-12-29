@@ -4,9 +4,9 @@
 # (Do not let pip replace a CUDA torch with a CPU wheel on a rented GPU box.)
 
 transformers>=5.0,<6.0         # tested 5.5.4
-datasets>=4.0                  # tested 5.0.1
-accelerate>=1.0                # tested 1.13.0
-scikit-learn>=1.6              # tested 1.9.0
-numpy>=2.0                     # tested 2.4.6
-sentencepiece>=0.2             # needed for DeBERTa-v3 / SentencePiece bases
-requests>=2.32                 # used by evolve/redteam_agent.py --mode api
+datasets>=5.2.0                  # tested 5.0.1
+accelerate>=1.16.0                # tested 1.13.0
+scikit-learn>=1.10.0              # tested 1.9.0
+numpy>=2.5.5                     # tested 2.4.6
+sentencepiece>=0.2.3             # needed for DeBERTa-v3 / SentencePiece bases
+requests>=2.34.2                 # used by evolve/redteam_agent.py --mode api

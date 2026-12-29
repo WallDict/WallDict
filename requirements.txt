@@ -5,14 +5,14 @@
 #   pip install torch --index-url https://download.pytorch.org/whl/cpu
 #   pip install -r requirements.txt
 
-fastapi>=0.135,<1.0            # tested 0.135.1
-uvicorn>=0.41,<1.0             # tested 0.41.0
-python-multipart>=0.0.22       # multipart file uploads
-pydantic>=2.12,<3.0            # tested 2.12.5
+fastapi>=0.168.5,<1.0            # tested 0.135.1
+uvicorn>=0.58.0,<1.0             # tested 0.41.0
+python-multipart>=0.0.37       # multipart file uploads
+pydantic>=2.14.4,<3.0            # tested 2.12.5
 torch>=2.6                     # tested 2.16.0 (CPU is enough for serving)
 transformers>=5.0,<6.0         # tested 5.5.4
-safetensors>=0.7               # tested 0.7.0
-PyMuPDF>=1.28                  # PDF text extraction (tested 1.28.2)
-Pillow>=11.0                   # image metadata + OCR input (tested 12.1.1)
+safetensors>=0.8.0               # tested 0.7.0
+PyMuPDF>=2.3                  # PDF text extraction (tested 1.28.2)
+Pillow>=13.0.0                   # image metadata + OCR input (tested 12.1.1)
 pytesseract>=0.3.13            # optional OCR wrapper; needs the Tesseract binary installed on the host
-requests>=2.32                 # integrations: OpenAI guard proxy + MCP server + Python client (tested 2.34.2)
+requests>=2.34.2                 # integrations: OpenAI guard proxy + MCP server + Python client (tested 2.34.2)
