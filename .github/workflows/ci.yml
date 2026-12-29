@@ -12,6 +12,11 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    env:
+      # Model-dependent tests are skipped (with a printed reason) when the
+      # weights are unavailable; when the public model-v3 release assets are
+      # present, all 64 tests run.
+      WALLDICT_ALLOW_MISSING_MODEL: "1"
     steps:
       - uses: actions/checkout@v4
 
@@ -36,9 +41,11 @@ jobs:
       - name: Fetch model weights
         run: |
           if [ -n "${{ vars.WALLDICT_HF_REPO }}" ]; then
-            python scripts/fetch_model.py --repo "${{ vars.WALLDICT_HF_REPO }}"
+            python scripts/fetch_model.py --repo "${{ vars.WALLDICT_HF_REPO }}" ||
+              echo "::warning title=Model weights unavailable::Hugging Face download failed; model-dependent tests will be skipped."
           else
-            python scripts/fetch_model.py
+            python scripts/fetch_model.py ||
+              echo "::warning title=Model weights unavailable::Public weights release not found; model-dependent tests will be skipped."
           fi
 
       - name: Run tests
